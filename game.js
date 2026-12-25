@@ -417,6 +417,21 @@ class FrostFractureSystem {
   reset(selectedLevel) {
     this.timer = 0;
     this.cyclingEnabled = selectedLevel > 1;
+    if (selectedLevel === 2) {
+      this.zones = [
+        { x: 320, y: LOGICAL_HEIGHT - 52, w: 96, h: 16, phaseOffset: 0.0 },
+        { x: 590, y: LOGICAL_HEIGHT - 52, w: 96, h: 16, phaseOffset: 1.8 },
+        { x: 880, y: LOGICAL_HEIGHT - 52, w: 96, h: 16, phaseOffset: 3.4 },
+        { x: 250, y: 390, w: 84, h: 14, phaseOffset: 1.1 },
+        { x: 860, y: 390, w: 84, h: 14, phaseOffset: 2.7 },
+      ];
+    } else {
+      this.zones = [
+        { x: 460, y: LOGICAL_HEIGHT - 52, w: 96, h: 16, phaseOffset: 0 },
+        { x: 740, y: LOGICAL_HEIGHT - 52, w: 96, h: 16, phaseOffset: 2.5 },
+        { x: 270, y: 390, w: 80, h: 14, phaseOffset: 1.2 },
+      ];
+    }
   }
 
   getZoneState(zone) {
@@ -569,6 +584,20 @@ class CryoVaultEnvironment {
           initialBridge: 0.2,
           baseFreq: 220,
         }),
+      ];
+    } else if (selectedLevel === 2) {
+      // Fracture Gallery: 2 split monochord lanes, 2 target ratios, Red/Amber/Cyan barriers
+      this.barrierSystem.enabled = true;
+      this.icePlatforms = [
+        { x: 100, y: 540, w: 200, h: 24 },
+        { x: 980, y: 540, w: 200, h: 24 },
+        { x: 220, y: 390, w: 220, h: 22 },
+        { x: 830, y: 390, w: 220, h: 22 },
+        { x: 490, y: 270, w: 300, h: 22 },
+      ];
+      this.monochords = [
+        new Monochord({ id: "M1", x1: 90, y1: 225, x2: 560, y2: 225, targetRatio: [2, 3], initialBridge: 0.22, baseFreq: 220 }),
+        new Monochord({ id: "M2", x1: 720, y1: 420, x2: 1190, y2: 420, targetRatio: [1, 3], initialBridge: 0.65, baseFreq: 261.63 }),
       ];
     } else {
       this.barrierSystem.enabled = true;
