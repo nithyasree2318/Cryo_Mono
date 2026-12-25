@@ -1101,79 +1101,101 @@ class Renderer {
     if (stateManager.current === GameState.PLAYING || stateManager.current === GameState.PAUSED) {
       player.render(this.ctx);
     }
-    this.drawHud(stateManager.current, fps, selectedLevel, activeMonochord);
+    this.drawHud(stateManager, fps, selectedLevel, activeMonochord, player);
   }
 
-  drawHud(stateName, fps, selectedLevel, activeMonochord) {
+  drawHud(stateManager, fps, selectedLevel, activeMonochord, player) {
     const { ctx } = this;
+    const stateName = stateManager.current;
     const monochords = this.environment.monochords;
     const tunedCount = monochords.filter((m) => m.isAligned).length;
     const puzzleSolved = tunedCount === monochords.length;
     const displayMono = activeMonochord || monochords[0];
     const currentRatio = displayMono.getFormattedCurrentRatio();
     const aligned = displayMono.isAligned;
+    const bridgePct = Math.round(displayMono.bridgeRatio * 100);
+
+    const levelNames = ["", "TUTORIAL VAULT", "FRACTURE GALLERY", "ABSOLUTE ZERO", "CORE MONOCHORD"];
+    const levelLabel = `SECTOR 0${selectedLevel}: ${levelNames[selectedLevel] || "VAULT"}`;
+
+    const secs = Math.floor(stateManager.elapsedInState);
+    const timerStr = `${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}`;
 
     ctx.save();
-    ctx.fillStyle = "rgba(186, 230, 253, 0.72)";
-    ctx.font = "500 13px 'Consolas', monospace";
+    // Frosted HUD top bar
+    ctx.fillStyle = "rgba(4, 12, 24, 0.72)";
+    ctx.fillRect(52, 6, LOGICAL_WIDTH - 104, 48);
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(52, 6, LOGICAL_WIDTH - 104, 48);
+
+    // Left: Title, Level, Timer, Player Status
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText(`STATE: ${stateName} | SECTOR: 0${selectedLevel} | FPS: ${Math.round(fps)}`, 64, 18);
+    ctx.fillStyle = "#e0f2fe";
+    ctx.font = "700 12px 'Consolas', monospace";
+    ctx.fillText(`G1718: CRYO MONOCHORD  |  ${levelLabel}  |  ${timerStr}`, 64, 12);
 
-    // Barrier phase indicator (hidden in Tutorial Vault)
+    const playerStatus = stateName === GameState.GAME_OVER
+      ? "FAILURE"
+      : stateName === GameState.LEVEL_COMPLETE
+      ? "VICTORY"
+      : player && !player.grounded
+      ? "AIRBORNE"
+      : player && player.nearbyMonochord
+      ? "AT MONOCHORD"
+      : "ACTIVE";
+    ctx.fillStyle = stateName === GameState.GAME_OVER ? "#f87171" : stateName === GameState.LEVEL_COMPLETE ? "#34d399" : "#7dd3fc";
+    ctx.font = "600 11px 'Consolas', monospace";
+    ctx.fillText(`PLAYER: ${playerStatus}  |  FPS: ${Math.round(fps)}`, 64, 32);
+
+    // Center: Objective, Barrier Phase, Hazard Warning
+    ctx.textAlign = "center";
     const bs = this.environment.barrierSystem;
-    if (bs.enabled) {
-      const phaseColor = BARRIER_COLORS[bs.currentPhase].main;
-      ctx.fillStyle = phaseColor;
-      ctx.font = "700 13px 'Consolas', monospace";
-      ctx.fillText(
-        `BARRIER PHASE: ${bs.currentPhase} (${bs.timeRemaining.toFixed(1)}s)`,
-        64,
-        36
-      );
-    } else if (selectedLevel === 1) {
-      const m = monochords[0];
-      const guide = !m.active
-        ? "TUTORIAL VAULT — Step 1: Press [E] or click a Frost Valve to activate the string."
-        : !m.isAligned
-        ? "Step 2: Drag the Bridge (or press [Q]) to divide the string into 1:2 (33% / 67%)."
-        : "Harmonic Lock Achieved! Press [F] to pluck the 1:2 ratio.";
-      ctx.fillStyle = m.isAligned ? "#6ee7b7" : "#bae6fd";
-      ctx.font = "600 13px 'Consolas', monospace";
-      ctx.fillText(guide, 64, 36);
+    const fs = this.environment.fractureSystem;
+    const hasActiveFracture = fs.cyclingEnabled && fs.zones.some((z) => fs.getZoneState(z) === "ACTIVE");
+    const hasWarnFracture = fs.cyclingEnabled && fs.zones.some((z) => fs.getZoneState(z) === "WARNING");
+
+    ctx.fillStyle = puzzleSolved ? "#34d399" : "#bae6fd";
+    ctx.font = "600 11px 'Consolas', monospace";
+    ctx.fillText(
+      puzzleSolved ? "OBJECTIVE: CHAMBER HARMONIZED" : `OBJECTIVE: ALIGN MONOCHORDS (${tunedCount}/${monochords.length})`,
+      LOGICAL_WIDTH / 2,
+      12
+    );
+
+    if (hasActiveFracture) {
+      ctx.fillStyle = "#f87171";
+      ctx.fillText("HAZARD: FRACTURE ACTIVE", LOGICAL_WIDTH / 2, 32);
+    } else if (hasWarnFracture) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillText("HAZARD: FRACTURE WARNING", LOGICAL_WIDTH / 2, 32);
+    } else if (bs.enabled) {
+      ctx.fillStyle = BARRIER_COLORS[bs.currentPhase].main;
+      ctx.fillText(`BARRIER: ${bs.currentPhase} (${bs.timeRemaining.toFixed(1)}s)`, LOGICAL_WIDTH / 2, 32);
+    } else {
+      ctx.fillStyle = "rgba(125, 211, 252, 0.7)";
+      ctx.fillText("BARRIERS: OFFLINE (TUTORIAL)", LOGICAL_WIDTH / 2, 32);
     }
 
-    // Clear Target Ratio, Current Ratio, and Alignment Feedback HUD
+    // Right: Target Ratio, Current Ratio, Bridge Position, Lane Status
     ctx.textAlign = "right";
     ctx.fillStyle = aligned ? "#6ee7b7" : "#fbbf24";
-    ctx.font = "700 14px 'Consolas', monospace";
-    const feedback = aligned ? "ALIGNED (HARMONIC LOCK)" : "MISALIGNED (ADJUST BRIDGE)";
+    ctx.font = "700 12px 'Consolas', monospace";
+    const feedback = aligned ? "ALIGNED" : "MISALIGNED";
     ctx.fillText(
-      `[${displayMono.id}] TARGET: ${displayMono.targetRatio[0]}:${displayMono.targetRatio[1]} | CURRENT: ${currentRatio} | ${feedback}`,
+      `[${displayMono.id}] T:${displayMono.targetRatio[0]}:${displayMono.targetRatio[1]} | C:${currentRatio} | BRIDGE:${bridgePct}% | ${feedback}`,
       LOGICAL_WIDTH - 64,
-      14
+      12
     );
 
     ctx.fillStyle = puzzleSolved ? "#34d399" : "#7dd3fc";
-    ctx.font = "600 13px 'Consolas', monospace";
-    if (monochords.length > 1) {
-      const laneSummary = monochords
-        .map((m) => `${m.id}[${m.targetRatio[0]}:${m.targetRatio[1]}]:${m.isAligned ? "OK" : m.getFormattedCurrentRatio()}`)
-        .join("  |  ");
-      ctx.fillText(
-        puzzleSolved ? `${laneSummary}  —  ALL LANES HARMONIZED` : laneSummary,
-        LOGICAL_WIDTH - 64,
-        34
-      );
-    } else {
-      ctx.fillText(
-        puzzleSolved
-          ? `CHAMBER HARMONIZED (${tunedCount}/${monochords.length}) — PUZZLE ACCEPTED`
-          : `TUNED: ${tunedCount}/${monochords.length} (TOLERANCE ±2%)`,
-        LOGICAL_WIDTH - 64,
-        34
-      );
-    }
+    ctx.font = "600 11px 'Consolas', monospace";
+    const laneSummary = monochords
+      .map((m) => `${m.id}[${m.targetRatio[0]}:${m.targetRatio[1]}]:${m.isAligned ? "OK" : m.getFormattedCurrentRatio()}`)
+      .join("  |  ");
+    ctx.fillText(laneSummary, LOGICAL_WIDTH - 64, 32);
+
     ctx.restore();
   }
 }
