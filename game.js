@@ -1134,13 +1134,24 @@ class Renderer {
 
     ctx.fillStyle = puzzleSolved ? "#34d399" : "#7dd3fc";
     ctx.font = "600 13px 'Consolas', monospace";
-    ctx.fillText(
-      puzzleSolved
-        ? `CHAMBER HARMONIZED (${tunedCount}/${monochords.length}) — PUZZLE ACCEPTED`
-        : `TUNED: ${tunedCount}/${monochords.length} (TOLERANCE ±2%)`,
-      LOGICAL_WIDTH - 64,
-      34
-    );
+    if (monochords.length > 1) {
+      const laneSummary = monochords
+        .map((m) => `${m.id}[${m.targetRatio[0]}:${m.targetRatio[1]}]:${m.isAligned ? "OK" : m.getFormattedCurrentRatio()}`)
+        .join("  |  ");
+      ctx.fillText(
+        puzzleSolved ? `${laneSummary}  —  ALL LANES HARMONIZED` : laneSummary,
+        LOGICAL_WIDTH - 64,
+        34
+      );
+    } else {
+      ctx.fillText(
+        puzzleSolved
+          ? `CHAMBER HARMONIZED (${tunedCount}/${monochords.length}) — PUZZLE ACCEPTED`
+          : `TUNED: ${tunedCount}/${monochords.length} (TOLERANCE ±2%)`,
+        LOGICAL_WIDTH - 64,
+        34
+      );
+    }
     ctx.restore();
   }
 }
