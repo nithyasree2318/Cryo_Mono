@@ -86,6 +86,142 @@ class StateManager {
 }
 
 /**
+ * Reusable Frost-Valve Monochord component supporting arbitrary string lengths,
+ * a movable bridge that divides the string, and exact mathematical target ratios.
+ */
+class Monochord {
+  /**
+   * @param {object} config
+   * @param {string} config.id
+   * @param {number} config.x1
+   * @param {number} config.y1
+   * @param {number} config.x2
+   * @param {number} config.y2
+   * @param {[number, number]} config.targetRatio
+   * @param {number} [config.initialBridge=0.35]
+   * @param {number} [config.baseFreq=220]
+   */
+  constructor({ id, x1, y1, x2, y2, targetRatio, initialBridge = 0.35, baseFreq = 220 }) {
+    this.id = id;
+    this.x1 = x1;
+    this.y1 = y1;
+    this.x2 = x2;
+    this.y2 = y2;
+    this.targetRatio = targetRatio;
+    this.bridgeRatio = initialBridge;
+    this.baseFreq = baseFreq;
+    this.tolerance = 0.025;
+    this.pluckEnergy = 0;
+  }
+
+  get length() {
+    return Math.hypot(this.x2 - this.x1, this.y2 - this.y1);
+  }
+
+  get targetPosition() {
+    const [a, b] = this.targetRatio;
+    return a / (a + b);
+  }
+
+  get isAligned() {
+    return Math.abs(this.bridgeRatio - this.targetPosition) <= this.tolerance;
+  }
+
+  getBridgePoint() {
+    return {
+      x: this.x1 + (this.x2 - this.x1) * this.bridgeRatio,
+      y: this.y1 + (this.y2 - this.y1) * this.bridgeRatio,
+    };
+  }
+
+  moveBridge(delta) {
+    this.bridgeRatio = Math.max(0.08, Math.min(0.92, this.bridgeRatio + delta));
+  }
+
+  pluck() {
+    this.pluckEnergy = 1.0;
+  }
+
+  update(dt) {
+    if (this.pluckEnergy > 0) {
+      this.pluckEnergy = Math.max(0, this.pluckEnergy - dt * 1.4);
+    }
+  }
+
+  render(ctx, time, isFocused) {
+    const bp = this.getBridgePoint();
+    const aligned = this.isAligned;
+    const strokeColor = aligned ? "#6ee7b7" : isFocused ? "#e0f2fe" : "#bae6fd";
+    const glowColor = aligned ? "#10b981" : "#38bdf8";
+
+    // Draw two divided vibrating segments
+    this.drawSegment(ctx, this.x1, this.y1, bp.x, bp.y, time, 1 / this.bridgeRatio, strokeColor, glowColor);
+    this.drawSegment(ctx, bp.x, bp.y, this.x2, this.y2, time, 1 / (1 - this.bridgeRatio), strokeColor, glowColor);
+
+    // Frost-valve anchor nodes
+    this.drawValve(ctx, this.x1, this.y1, aligned);
+    this.drawValve(ctx, this.x2, this.y2, aligned);
+
+    // Movable bridge
+    ctx.save();
+    ctx.fillStyle = aligned ? "#065f46" : "#0c2d48";
+    ctx.strokeStyle = aligned ? "#6ee7b7" : "#7dd3fc";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bp.x - 7, bp.y - 12, 14, 24, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Target ratio badge above bridge
+    ctx.fillStyle = aligned ? "#6ee7b7" : "#bae6fd";
+    ctx.font = "600 12px 'Consolas', monospace";
+    ctx.textAlign = "center";
+    ctx.fillText(`${this.targetRatio[0]}:${this.targetRatio[1]}`, bp.x, bp.y - 18);
+    ctx.restore();
+  }
+
+  drawSegment(ctx, sx, sy, ex, ey, time, freqScale, strokeColor, glowColor) {
+    const midX = (sx + ex) * 0.5;
+    const midY = (sy + ey) * 0.5;
+    const dx = ex - sx;
+    const dy = ey - sy;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+    const amp = 2.5 + this.pluckEnergy * 7.5;
+    const vib = Math.sin(time * 8 * freqScale) * amp;
+
+    ctx.save();
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = this.isAligned ? 16 : 10;
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(midX + nx * vib, midY + ny * vib, ex, ey);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawValve(ctx, vx, vy, aligned) {
+    ctx.save();
+    ctx.fillStyle = "#0c2744";
+    ctx.strokeStyle = aligned ? "#6ee7b7" : "#7dd3fc";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(vx, vy, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = aligned ? "#34d399" : "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(vx, vy, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+/**
  * Renders the single-screen 2D Cryogenic Storage Vault environment:
  * frozen walls, metallic structures, ice platforms, frost-valve monochord arrays,
  * glowing vibrating strings, movable bridge tracks, and frost fractures.
@@ -119,12 +255,10 @@ class CryoVaultEnvironment {
       bridgeH: 20,
     };
 
-    this.monochordArrays = [
-      { x1: 84, y1: 210, x2: 490, y2: 210, freq: 6.5, amp: 5.5, phase: 0.2 },
-      { x1: 790, y1: 210, x2: 1196, y2: 210, freq: 7.2, amp: 5.5, phase: 1.4 },
-      { x1: 84, y1: 330, x2: 230, y2: 390, freq: 8.4, amp: 4.0, phase: 2.1 },
-      { x1: 1196, y1: 330, x2: 1050, y2: 390, freq: 8.4, amp: 4.0, phase: 0.9 },
-      { x1: 340, y1: 600, x2: 940, y2: 600, freq: 5.2, amp: 7.0, phase: 0.0 },
+    this.monochords = [
+      new Monochord({ id: "M1", x1: 84, y1: 210, x2: 490, y2: 210, targetRatio: [1, 2], initialBridge: 0.25, baseFreq: 220 }),
+      new Monochord({ id: "M2", x1: 790, y1: 210, x2: 1196, y2: 210, targetRatio: [2, 3], initialBridge: 0.60, baseFreq: 261.63 }),
+      new Monochord({ id: "M3", x1: 340, y1: 600, x2: 940, y2: 600, targetRatio: [3, 4], initialBridge: 0.28, baseFreq: 196 }),
     ];
 
     this.fractures = [
@@ -151,6 +285,9 @@ class CryoVaultEnvironment {
 
   update(dt) {
     this.time += dt;
+    for (const m of this.monochords) {
+      m.update(dt);
+    }
     for (const p of this.particles) {
       p.y += p.speedY * dt;
       p.x += p.driftX * dt;
@@ -163,13 +300,13 @@ class CryoVaultEnvironment {
     }
   }
 
-  render(ctx) {
+  render(ctx, activeMonochord = null) {
     this.drawVaultBackground(ctx);
     this.drawMetallicStructures(ctx);
     this.drawFrozenWalls(ctx);
     this.drawMovableBridgeTrack(ctx);
     this.drawIcePlatforms(ctx);
-    this.drawMonochordStringsAndValves(ctx);
+    this.drawMonochordStringsAndValves(ctx, activeMonochord);
     this.drawFrostFractures(ctx);
     this.drawFrostParticles(ctx);
   }
@@ -369,52 +506,10 @@ class CryoVaultEnvironment {
     ];
   }
 
-  drawMonochordStringsAndValves(ctx) {
-    ctx.save();
-    for (const s of this.monochordArrays) {
-      // Glowing vibrating string
-      const midX = (s.x1 + s.x2) * 0.5;
-      const midY = (s.y1 + s.y2) * 0.5;
-      const dx = s.x2 - s.x1;
-      const dy = s.y2 - s.y1;
-      const len = Math.hypot(dx, dy) || 1;
-      const nx = -dy / len;
-      const ny = dx / len;
-      const vib = Math.sin(this.time * s.freq + s.phase) * s.amp;
-
-      ctx.save();
-      ctx.shadowColor = "#38bdf8";
-      ctx.shadowBlur = 14;
-      ctx.strokeStyle = "#bae6fd";
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(s.x1, s.y1);
-      ctx.quadraticCurveTo(midX + nx * vib, midY + ny * vib, s.x2, s.y2);
-      ctx.stroke();
-      ctx.restore();
-
-      // Frost-valve anchor nodes at both ends
-      this.drawFrostValve(ctx, s.x1, s.y1);
-      this.drawFrostValve(ctx, s.x2, s.y2);
+  drawMonochordStringsAndValves(ctx, activeMonochord = null) {
+    for (const m of this.monochords) {
+      m.render(ctx, this.time, m === activeMonochord);
     }
-    ctx.restore();
-  }
-
-  drawFrostValve(ctx, vx, vy) {
-    ctx.save();
-    ctx.fillStyle = "#0c2744";
-    ctx.strokeStyle = "#7dd3fc";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(vx, vy, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = "#38bdf8";
-    ctx.beginPath();
-    ctx.arc(vx, vy, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
   }
 
   drawFrostFractures(ctx) {
@@ -536,16 +631,25 @@ class Player {
     this.state = Math.abs(this.vx) > 15 ? "walk" : "idle";
     this.animTime += dt;
 
-    // Check nearby frost-valve puzzle object
-    this.nearbyValve = this.findNearbyValve(environment);
+    // Check nearby monochord bridge or valve
+    this.nearbyMonochord = this.findNearbyMonochord(environment);
+    if (this.nearbyMonochord) {
+      if (keys.has("KeyQ")) this.nearbyMonochord.moveBridge(-0.35 * dt);
+      if (keys.has("KeyE")) this.nearbyMonochord.moveBridge(0.35 * dt);
+    }
   }
 
-  findNearbyValve(environment) {
+  findNearbyMonochord(environment) {
     const cx = this.x + this.width / 2;
     const cy = this.y + this.height / 2;
-    for (const s of environment.monochordArrays) {
-      if (Math.hypot(cx - s.x1, cy - s.y1) < 54 || Math.hypot(cx - s.x2, cy - s.y2) < 54) {
-        return s;
+    for (const m of environment.monochords) {
+      const bp = m.getBridgePoint();
+      if (
+        Math.hypot(cx - bp.x, cy - bp.y) < 72 ||
+        Math.hypot(cx - m.x1, cy - m.y1) < 60 ||
+        Math.hypot(cx - m.x2, cy - m.y2) < 60
+      ) {
+        return m;
       }
     }
     return null;
@@ -593,13 +697,13 @@ class Player {
 
     ctx.restore();
 
-    // Interaction prompt near frost-valve
-    if (this.nearbyValve) {
+    // Interaction prompt near monochord
+    if (this.nearbyMonochord) {
       ctx.save();
-      ctx.fillStyle = "rgba(186, 230, 253, 0.9)";
+      ctx.fillStyle = "rgba(186, 230, 253, 0.92)";
       ctx.font = "600 12px 'Consolas', monospace";
       ctx.textAlign = "center";
-      ctx.fillText("[E] TUNE VALVE", this.x + this.width / 2, this.y - 12);
+      ctx.fillText("[Q/E] SLIDE BRIDGE  [F] PLUCK", this.x + this.width / 2, this.y - 12);
       ctx.restore();
     }
   }
@@ -616,21 +720,36 @@ class Renderer {
   }
 
   render(stateManager, fps, selectedLevel, player) {
-    this.environment.render(this.ctx);
+    const activeMonochord = player ? player.nearbyMonochord : null;
+    this.environment.render(this.ctx, activeMonochord);
     if (stateManager.current === GameState.PLAYING || stateManager.current === GameState.PAUSED) {
       player.render(this.ctx);
     }
-    this.drawHud(stateManager.current, fps, selectedLevel);
+    this.drawHud(stateManager.current, fps, selectedLevel, activeMonochord);
   }
 
-  drawHud(stateName, fps, selectedLevel) {
+  drawHud(stateName, fps, selectedLevel, activeMonochord) {
     const { ctx } = this;
+    const monochords = this.environment.monochords;
+    const tunedCount = monochords.filter((m) => m.isAligned).length;
+    const displayMono = activeMonochord || monochords[0];
+
     ctx.save();
     ctx.fillStyle = "rgba(186, 230, 253, 0.72)";
     ctx.font = "500 13px 'Consolas', monospace";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillText(`STATE: ${stateName} | SECTOR: 0${selectedLevel} | FPS: ${Math.round(fps)}`, 64, 18);
+
+    // Clear Target Ratio HUD
+    ctx.textAlign = "right";
+    ctx.fillStyle = displayMono.isAligned ? "#6ee7b7" : "#e0f2fe";
+    ctx.font = "700 15px 'Consolas', monospace";
+    ctx.fillText(
+      `TARGET RATIO (${displayMono.id}): ${displayMono.targetRatio[0]} : ${displayMono.targetRatio[1]}  |  TUNED: ${tunedCount}/${monochords.length}`,
+      LOGICAL_WIDTH - 64,
+      16
+    );
     ctx.restore();
   }
 }
@@ -784,10 +903,11 @@ class Game {
     this.keys.add(event.code);
     const { current } = this.stateManager;
 
-    if (current === GameState.PLAYING && event.code === "KeyE" && this.player.nearbyValve) {
-      this.player.nearbyValve.freq = this.player.nearbyValve.freq > 9 ? 6.0 : 12.0;
-      this.player.nearbyValve.amp = this.player.nearbyValve.amp > 6 ? 4.5 : 8.5;
-      this.sound.playChime(783.99, 0.14);
+    if (current === GameState.PLAYING && event.code === "KeyF" && this.player.nearbyMonochord) {
+      const m = this.player.nearbyMonochord;
+      m.pluck();
+      this.sound.playChime(m.baseFreq / m.bridgeRatio, 0.16);
+      this.sound.playChime(m.baseFreq / (1 - m.bridgeRatio), 0.16);
       return;
     }
 
