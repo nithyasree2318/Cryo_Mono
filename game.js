@@ -291,6 +291,106 @@ class Monochord {
   }
 }
 
+const BarrierType = Object.freeze({
+  RED: "RED",
+  AMBER: "AMBER",
+  CYAN: "CYAN",
+});
+
+const BARRIER_COLORS = Object.freeze({
+  [BarrierType.RED]: { main: "#f87171", glow: "rgba(248, 113, 113, 0.7)", dim: "rgba(248, 113, 113, 0.18)" },
+  [BarrierType.AMBER]: { main: "#fbbf24", glow: "rgba(251, 191, 36, 0.7)", dim: "rgba(251, 191, 36, 0.18)" },
+  [BarrierType.CYAN]: { main: "#38bdf8", glow: "rgba(56, 189, 248, 0.7)", dim: "rgba(56, 189, 248, 0.18)" },
+});
+
+/**
+ * Predictable repeating 3-phase barrier cycle (RED -> AMBER -> CYAN).
+ */
+class BarrierSystem {
+  constructor() {
+    this.phases = [BarrierType.RED, BarrierType.AMBER, BarrierType.CYAN];
+    this.phaseIndex = 0;
+    this.phaseDuration = 4.0;
+    this.phaseTimer = 0;
+
+    this.barriers = [
+      { type: BarrierType.RED, x: 380, y: 290, w: 16, h: 100, anim: 1 },
+      { type: BarrierType.AMBER, x: 632, y: 515, w: 16, h: 153, anim: 0 },
+      { type: BarrierType.CYAN, x: 884, y: 290, w: 16, h: 100, anim: 0 },
+    ];
+  }
+
+  get currentPhase() {
+    return this.phases[this.phaseIndex];
+  }
+
+  get timeRemaining() {
+    return Math.max(0, this.phaseDuration - this.phaseTimer);
+  }
+
+  update(dt) {
+    this.phaseTimer += dt;
+    if (this.phaseTimer >= this.phaseDuration) {
+      this.phaseTimer -= this.phaseDuration;
+      this.phaseIndex = (this.phaseIndex + 1) % this.phases.length;
+    }
+
+    const activeType = this.currentPhase;
+    for (const b of this.barriers) {
+      const target = b.type === activeType ? 1 : 0;
+      b.anim += (target - b.anim) * Math.min(1, 10 * dt);
+    }
+  }
+
+  getActiveBarriers() {
+    const activeType = this.currentPhase;
+    return this.barriers.filter((b) => b.type === activeType);
+  }
+
+  render(ctx) {
+    const warning = this.timeRemaining <= 0.8;
+    const pulse = warning ? 0.55 + 0.45 * Math.sin(this.phaseTimer * 22) : 1;
+
+    for (const b of this.barriers) {
+      const palette = BARRIER_COLORS[b.type];
+      const isActive = b.type === this.currentPhase;
+
+      ctx.save();
+      if (isActive) {
+        ctx.shadowColor = palette.glow;
+        ctx.shadowBlur = 16 * b.anim * pulse;
+        ctx.fillStyle = palette.main;
+        ctx.globalAlpha = 0.25 + 0.6 * b.anim * pulse;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+
+        ctx.globalAlpha = 0.95 * pulse;
+        ctx.strokeStyle = palette.main;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+        // Inner energy core line
+        ctx.beginPath();
+        ctx.moveTo(b.x + b.w / 2, b.y + 4);
+        ctx.lineTo(b.x + b.w / 2, b.y + b.h - 4);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = palette.dim;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 6]);
+        ctx.strokeRect(b.x, b.y, b.w, b.h);
+        ctx.setLineDash([]);
+      }
+
+      // Emitter caps
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = isActive ? palette.main : "#1e293b";
+      ctx.fillRect(b.x - 3, b.y - 4, b.w + 6, 6);
+      ctx.fillRect(b.x - 3, b.y + b.h - 2, b.w + 6, 6);
+      ctx.restore();
+    }
+  }
+}
+
 /**
  * Renders the single-screen 2D Cryogenic Storage Vault environment:
  * frozen walls, metallic structures, ice platforms, frost-valve monochord arrays,
@@ -299,6 +399,7 @@ class Monochord {
 class CryoVaultEnvironment {
   constructor() {
     this.time = 0;
+    this.barrierSystem = new BarrierSystem();
 
     this.particles = Array.from({ length: 56 }, () => ({
       x: Math.random() * LOGICAL_WIDTH,
@@ -355,6 +456,7 @@ class CryoVaultEnvironment {
 
   update(dt) {
     this.time += dt;
+    this.barrierSystem.update(dt);
     for (const m of this.monochords) {
       m.update(dt);
     }
@@ -376,6 +478,7 @@ class CryoVaultEnvironment {
     this.drawFrozenWalls(ctx);
     this.drawMovableBridgeTrack(ctx);
     this.drawIcePlatforms(ctx);
+    this.barrierSystem.render(ctx);
     this.drawMonochordStringsAndValves(ctx, activeMonochord);
     this.drawFrostFractures(ctx);
     this.drawFrostParticles(ctx);
@@ -655,7 +758,7 @@ class Player {
 
     this.vy += this.gravity * dt;
 
-    // Horizontal movement + wall boundary clamp
+    // Horizontal movement + wall & active barrier collision
     this.x += this.vx * dt;
     const minX = 52;
     const maxX = LOGICAL_WIDTH - 52 - this.width;
@@ -665,6 +768,19 @@ class Player {
     } else if (this.x > maxX) {
       this.x = maxX;
       this.vx = 0;
+    }
+
+    for (const b of environment.barrierSystem.getActiveBarriers()) {
+      const overlapsY = this.y + this.height > b.y + 2 && this.y < b.y + b.h - 2;
+      const overlapsX = this.x + this.width > b.x && this.x < b.x + b.w;
+      if (overlapsY && overlapsX) {
+        if (this.vx > 0) {
+          this.x = b.x - this.width;
+        } else if (this.vx < 0) {
+          this.x = b.x + b.w;
+        }
+        this.vx = 0;
+      }
     }
 
     // Vertical movement + platform/floor collision
@@ -816,6 +932,17 @@ class Renderer {
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillText(`STATE: ${stateName} | SECTOR: 0${selectedLevel} | FPS: ${Math.round(fps)}`, 64, 18);
+
+    // Barrier phase indicator
+    const bs = this.environment.barrierSystem;
+    const phaseColor = BARRIER_COLORS[bs.currentPhase].main;
+    ctx.fillStyle = phaseColor;
+    ctx.font = "700 13px 'Consolas', monospace";
+    ctx.fillText(
+      `BARRIER PHASE: ${bs.currentPhase} (${bs.timeRemaining.toFixed(1)}s)`,
+      64,
+      36
+    );
 
     // Clear Target Ratio, Current Ratio, and Alignment Feedback HUD
     ctx.textAlign = "right";
