@@ -14,6 +14,7 @@ const GameState = Object.freeze({
   PLAYING: "PLAYING",
   PAUSED: "PAUSED",
   GAME_OVER: "GAME_OVER",
+  LEVEL_COMPLETE: "LEVEL_COMPLETE",
 });
 
 class SoundManager {
@@ -1137,6 +1138,7 @@ class Game {
       [GameState.INSTRUCTIONS]: document.getElementById("screenInstructions"),
       [GameState.PAUSED]: document.getElementById("screenPaused"),
       [GameState.GAME_OVER]: document.getElementById("screenGameOver"),
+      [GameState.LEVEL_COMPLETE]: document.getElementById("screenLevelComplete"),
     };
 
     this.loop = this.loop.bind(this);
@@ -1210,6 +1212,9 @@ class Game {
     const btnExitToMenu = document.getElementById("btnExitToMenu");
     const btnRetry = document.getElementById("btnRetry");
     const btnGameOverMenu = document.getElementById("btnGameOverMenu");
+    const btnNextLevel = document.getElementById("btnNextLevel");
+    const btnLevelRestart = document.getElementById("btnLevelRestart");
+    const btnLevelCompleteMenu = document.getElementById("btnLevelCompleteMenu");
     const levelCards = document.querySelectorAll(".level-card");
 
     const syncSoundButtons = () => {
@@ -1275,6 +1280,24 @@ class Game {
     });
 
     btnGameOverMenu.addEventListener("click", () => {
+      this.sound.playChime(392, 0.1);
+      this.transitionTo(GameState.TITLE);
+    });
+
+    btnNextLevel.addEventListener("click", () => {
+      this.sound.playChime(659.25, 0.12);
+      this.selectedLevel = this.selectedLevel < 4 ? this.selectedLevel + 1 : 1;
+      document.getElementById("selectedLevelTag").textContent = `SECTOR 0${this.selectedLevel}`;
+      document.getElementById("pauseSectorLabel").textContent = `SECTOR 0${this.selectedLevel}`;
+      this.startSector();
+    });
+
+    btnLevelRestart.addEventListener("click", () => {
+      this.sound.playChime(587.33, 0.1);
+      this.startSector();
+    });
+
+    btnLevelCompleteMenu.addEventListener("click", () => {
       this.sound.playChime(392, 0.1);
       this.transitionTo(GameState.TITLE);
     });
@@ -1429,6 +1452,11 @@ class Game {
       if (this.renderer.environment.fractureSystem.checkPlayerCollision(this.player)) {
         this.sound.playChime(196, 0.22);
         this.transitionTo(GameState.GAME_OVER);
+      } else if (this.renderer.environment.monochords.every((m) => m.isAligned)) {
+        document.getElementById("completeSectorLabel").textContent = `SECTOR 0${this.selectedLevel} HARMONIZED`;
+        this.sound.playChime(523.25, 0.15);
+        this.sound.playChime(659.25, 0.18);
+        this.transitionTo(GameState.LEVEL_COMPLETE);
       }
       if (this.player.nearbyMonochord) {
         this.selectedMonochord = this.player.nearbyMonochord;
