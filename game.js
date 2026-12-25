@@ -322,6 +322,20 @@ class BarrierSystem {
     ];
   }
 
+  configure(selectedLevel) {
+    this.phaseIndex = 0;
+    this.phaseTimer = 0;
+    if (selectedLevel === 1) {
+      this.enabled = false;
+    } else if (selectedLevel === 2) {
+      this.enabled = true;
+      this.phaseDuration = 2.8; // Tighter, fair timing for Fracture Gallery
+    } else {
+      this.enabled = true;
+      this.phaseDuration = 3.5;
+    }
+  }
+
   get currentPhase() {
     return this.phases[this.phaseIndex];
   }
@@ -391,6 +405,14 @@ class BarrierSystem {
       ctx.fillStyle = isActive ? palette.main : "#1e293b";
       ctx.fillRect(b.x - 3, b.y - 4, b.w + 6, 6);
       ctx.fillRect(b.x - 3, b.y + b.h - 2, b.w + 6, 6);
+
+      // Per-barrier countdown indicator
+      if (isActive) {
+        ctx.fillStyle = palette.main;
+        ctx.font = "700 11px 'Consolas', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(`${this.timeRemaining.toFixed(1)}s`, b.x + b.w / 2, b.y - 10);
+      }
       ctx.restore();
     }
   }
@@ -566,9 +588,9 @@ class CryoVaultEnvironment {
   }
 
   configureLevel(selectedLevel) {
+    this.barrierSystem.configure(selectedLevel);
     if (selectedLevel === 1) {
       // Tutorial Vault: 1 monochord, 1 movable bridge, simple platforms, no barrier timing
-      this.barrierSystem.enabled = false;
       this.icePlatforms = [
         { x: 140, y: 530, w: 220, h: 22 },
         { x: 920, y: 530, w: 220, h: 22 },
