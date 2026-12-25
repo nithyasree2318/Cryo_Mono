@@ -1,6 +1,6 @@
 /**
  * G1718: Cryo Monochord
- * Canvas initialization, cryogenic vault backdrop, game loop, state & menu management.
+ * Canvas initialization, 2D cryogenic storage vault environment, game loop, and state management.
  */
 
 const LOGICAL_WIDTH = 1280;
@@ -85,92 +85,344 @@ class StateManager {
   }
 }
 
-class Renderer {
-  constructor(ctx) {
-    this.ctx = ctx;
+/**
+ * Renders the single-screen 2D Cryogenic Storage Vault environment:
+ * frozen walls, metallic structures, ice platforms, frost-valve monochord arrays,
+ * glowing vibrating strings, movable bridge tracks, and frost fractures.
+ */
+class CryoVaultEnvironment {
+  constructor() {
     this.time = 0;
-    this.particles = Array.from({ length: 48 }, () => ({
+
+    this.particles = Array.from({ length: 56 }, () => ({
       x: Math.random() * LOGICAL_WIDTH,
       y: Math.random() * LOGICAL_HEIGHT,
       r: 1 + Math.random() * 2.2,
-      speedY: 12 + Math.random() * 24,
+      speedY: 10 + Math.random() * 22,
+      driftX: (Math.random() - 0.5) * 8,
       alpha: 0.2 + Math.random() * 0.55,
     }));
+
+    this.icePlatforms = [
+      { x: 110, y: 540, w: 220, h: 24 },
+      { x: 950, y: 540, w: 220, h: 24 },
+      { x: 240, y: 390, w: 200, h: 22 },
+      { x: 840, y: 390, w: 200, h: 22 },
+      { x: 510, y: 265, w: 260, h: 22 },
+    ];
+
+    this.bridgeTrack = {
+      x: 410,
+      y: 470,
+      w: 460,
+      bridgeW: 130,
+      bridgeH: 20,
+    };
+
+    this.monochordArrays = [
+      { x1: 84, y1: 210, x2: 490, y2: 210, freq: 6.5, amp: 5.5, phase: 0.2 },
+      { x1: 790, y1: 210, x2: 1196, y2: 210, freq: 7.2, amp: 5.5, phase: 1.4 },
+      { x1: 84, y1: 330, x2: 230, y2: 390, freq: 8.4, amp: 4.0, phase: 2.1 },
+      { x1: 1196, y1: 330, x2: 1050, y2: 390, freq: 8.4, amp: 4.0, phase: 0.9 },
+      { x1: 340, y1: 600, x2: 940, y2: 600, freq: 5.2, amp: 7.0, phase: 0.0 },
+    ];
+
+    this.fractures = [
+      [
+        [68, 120], [105, 148], [92, 188], [126, 224],
+      ],
+      [
+        [105, 148], [142, 142], [164, 166],
+      ],
+      [
+        [1212, 140], [1174, 176], [1188, 218], [1152, 248],
+      ],
+      [
+        [520, 668], [556, 636], [594, 650], [632, 622],
+      ],
+      [
+        [270, 390], [292, 404], [318, 396],
+      ],
+      [
+        [890, 390], [914, 405], [944, 395],
+      ],
+    ];
   }
 
   update(dt) {
     this.time += dt;
     for (const p of this.particles) {
       p.y += p.speedY * dt;
-      if (p.y > LOGICAL_HEIGHT + 4) {
-        p.y = -4;
+      p.x += p.driftX * dt;
+      if (p.y > LOGICAL_HEIGHT + 6) {
+        p.y = -6;
         p.x = Math.random() * LOGICAL_WIDTH;
       }
+      if (p.x < 0) p.x = LOGICAL_WIDTH;
+      if (p.x > LOGICAL_WIDTH) p.x = 0;
     }
   }
 
-  render(stateManager, fps, selectedLevel) {
-    const { ctx } = this;
-    ctx.fillStyle = "#040b16";
+  render(ctx) {
+    this.drawVaultBackground(ctx);
+    this.drawMetallicStructures(ctx);
+    this.drawFrozenWalls(ctx);
+    this.drawMovableBridgeTrack(ctx);
+    this.drawIcePlatforms(ctx);
+    this.drawMonochordStringsAndValves(ctx);
+    this.drawFrostFractures(ctx);
+    this.drawFrostParticles(ctx);
+  }
+
+  drawVaultBackground(ctx) {
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+    bgGrad.addColorStop(0, "#030914");
+    bgGrad.addColorStop(0.55, "#061528");
+    bgGrad.addColorStop(1, "#040c18");
+    ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    this.drawCryoVaultBackdrop();
-    this.drawFrostParticles();
-
-    if (stateManager.current === GameState.PLAYING) {
-      this.drawPlayingPlaceholder(selectedLevel);
-    }
-
-    this.drawHud(stateManager.current, fps, selectedLevel);
-  }
-
-  drawCryoVaultBackdrop() {
-    const { ctx, time } = this;
-
-    // Vertical cryogenic light beams
-    const beamPositions = [220, 640, 1060];
-    for (const bx of beamPositions) {
+    // Cryogenic chamber light beams
+    const beamX = [210, 640, 1070];
+    for (const bx of beamX) {
       const grad = ctx.createLinearGradient(bx, 0, bx, LOGICAL_HEIGHT);
-      grad.addColorStop(0, "rgba(56, 189, 248, 0.10)");
-      grad.addColorStop(0.5, "rgba(14, 165, 233, 0.03)");
-      grad.addColorStop(1, "rgba(56, 189, 248, 0.08)");
+      grad.addColorStop(0, "rgba(56, 189, 248, 0.13)");
+      grad.addColorStop(0.5, "rgba(14, 165, 233, 0.04)");
+      grad.addColorStop(1, "rgba(56, 189, 248, 0.09)");
       ctx.fillStyle = grad;
-      ctx.fillRect(bx - 55, 0, 110, LOGICAL_HEIGHT);
+      ctx.fillRect(bx - 65, 0, 130, LOGICAL_HEIGHT);
     }
 
-    // Subtle frozen vault grid
+    // Subtle background vault grid
     ctx.save();
-    ctx.strokeStyle = "rgba(125, 211, 252, 0.055)";
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.045)";
     ctx.lineWidth = 1;
-    const gridSize = 64;
-    for (let x = 0; x <= LOGICAL_WIDTH; x += gridSize) {
+    for (let x = 64; x < LOGICAL_WIDTH; x += 64) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, LOGICAL_HEIGHT);
       ctx.stroke();
     }
-    for (let y = 0; y <= LOGICAL_HEIGHT; y += gridSize) {
+    for (let y = 64; y < LOGICAL_HEIGHT; y += 64) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(LOGICAL_WIDTH, y);
       ctx.stroke();
     }
-
-    // Subtle monochord resonance wave
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.16)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let x = 0; x <= LOGICAL_WIDTH; x += 16) {
-      const y = LOGICAL_HEIGHT * 0.82 + Math.sin(x * 0.012 + time * 1.8) * 14;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
     ctx.restore();
   }
 
-  drawFrostParticles() {
-    const { ctx } = this;
+  drawMetallicStructures(ctx) {
+    ctx.save();
+    // Vertical steel pillars
+    const pillars = [190, 624, 1058];
+    for (const px of pillars) {
+      const pGrad = ctx.createLinearGradient(px, 0, px + 32, 0);
+      pGrad.addColorStop(0, "#0b1726");
+      pGrad.addColorStop(0.5, "#1a3048");
+      pGrad.addColorStop(1, "#0b1726");
+      ctx.fillStyle = pGrad;
+      ctx.fillRect(px, 48, 32, LOGICAL_HEIGHT - 96);
+
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.22)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, 48.5, 31, LOGICAL_HEIGHT - 97);
+
+      // Rivet / panel joints
+      ctx.fillStyle = "rgba(186, 230, 253, 0.28)";
+      for (let ry = 90; ry < LOGICAL_HEIGHT - 80; ry += 85) {
+        ctx.fillRect(px + 6, ry, 20, 3);
+      }
+    }
+
+    // Overhead cryo-conduit pipes
+    ctx.fillStyle = "#102338";
+    ctx.fillRect(48, 66, LOGICAL_WIDTH - 96, 12);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+    ctx.strokeRect(48, 66, LOGICAL_WIDTH - 96, 12);
+    ctx.restore();
+  }
+
+  drawFrozenWalls(ctx) {
+    ctx.save();
+    const wallThickness = 52;
+
+    // Left, right, ceiling, floor icy walls
+    const wallGrad = ctx.createLinearGradient(0, 0, wallThickness, 0);
+    wallGrad.addColorStop(0, "#0c223a");
+    wallGrad.addColorStop(0.75, "#153a5e");
+    wallGrad.addColorStop(1, "#2a628f");
+
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, wallThickness, LOGICAL_HEIGHT);
+
+    const rightGrad = ctx.createLinearGradient(LOGICAL_WIDTH - wallThickness, 0, LOGICAL_WIDTH, 0);
+    rightGrad.addColorStop(0, "#2a628f");
+    rightGrad.addColorStop(0.25, "#153a5e");
+    rightGrad.addColorStop(1, "#0c223a");
+    ctx.fillStyle = rightGrad;
+    ctx.fillRect(LOGICAL_WIDTH - wallThickness, 0, wallThickness, LOGICAL_HEIGHT);
+
+    // Ceiling & floor
+    ctx.fillStyle = "#0f2b47";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, wallThickness);
+    ctx.fillRect(0, LOGICAL_HEIGHT - wallThickness, LOGICAL_WIDTH, wallThickness);
+
+    // Frosted inner rim highlights
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(
+      wallThickness,
+      wallThickness,
+      LOGICAL_WIDTH - wallThickness * 2,
+      LOGICAL_HEIGHT - wallThickness * 2
+    );
+
+    // Ceiling icicles
+    ctx.fillStyle = "rgba(186, 230, 253, 0.45)";
+    for (let x = 76; x < LOGICAL_WIDTH - 76; x += 48) {
+      const len = 10 + ((x * 17) % 18);
+      ctx.beginPath();
+      ctx.moveTo(x - 6, wallThickness);
+      ctx.lineTo(x + 6, wallThickness);
+      ctx.lineTo(x, wallThickness + len);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  drawIcePlatforms(ctx) {
+    ctx.save();
+    for (const plat of this.icePlatforms) {
+      const grad = ctx.createLinearGradient(plat.x, plat.y, plat.x, plat.y + plat.h);
+      grad.addColorStop(0, "rgba(186, 230, 253, 0.82)");
+      grad.addColorStop(0.35, "rgba(56, 189, 248, 0.45)");
+      grad.addColorStop(1, "rgba(12, 74, 110, 0.72)");
+
+      ctx.fillStyle = grad;
+      ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+
+      // Top frost highlight
+      ctx.fillStyle = "rgba(240, 249, 255, 0.9)";
+      ctx.fillRect(plat.x, plat.y, plat.w, 3);
+
+      // Crystalline border
+      ctx.strokeStyle = "rgba(125, 211, 252, 0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(plat.x, plat.y, plat.w, plat.h);
+    }
+    ctx.restore();
+  }
+
+  drawMovableBridgeTrack(ctx) {
+    const { x, y, w, bridgeW, bridgeH } = this.bridgeTrack;
+    ctx.save();
+
+    // Metallic rail track
+    ctx.fillStyle = "#0b1a2c";
+    ctx.fillRect(x, y + 6, w, 8);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y + 6, w, 8);
+
+    // Track end-stops
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(x - 4, y + 2, 6, 16);
+    ctx.fillRect(x + w - 2, y + 2, 6, 16);
+
+    // Sliding bridge position
+    const travel = w - bridgeW;
+    const t = (Math.sin(this.time * 0.85) + 1) * 0.5;
+    const bx = x + travel * t;
+
+    const bGrad = ctx.createLinearGradient(bx, y, bx, y + bridgeH);
+    bGrad.addColorStop(0, "#bae6fd");
+    bGrad.addColorStop(0.4, "#0284c7");
+    bGrad.addColorStop(1, "#082f49");
+    ctx.fillStyle = bGrad;
+    ctx.fillRect(bx, y, bridgeW, bridgeH);
+
+    ctx.strokeStyle = "#7dd3fc";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx, y, bridgeW, bridgeH);
+
+    // Bridge status lights
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(bx + 12, y + bridgeH / 2, 3, 0, Math.PI * 2);
+    ctx.arc(bx + bridgeW - 12, y + bridgeH / 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawMonochordStringsAndValves(ctx) {
+    ctx.save();
+    for (const s of this.monochordArrays) {
+      // Glowing vibrating string
+      const midX = (s.x1 + s.x2) * 0.5;
+      const midY = (s.y1 + s.y2) * 0.5;
+      const dx = s.x2 - s.x1;
+      const dy = s.y2 - s.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      const vib = Math.sin(this.time * s.freq + s.phase) * s.amp;
+
+      ctx.save();
+      ctx.shadowColor = "#38bdf8";
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = "#bae6fd";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.quadraticCurveTo(midX + nx * vib, midY + ny * vib, s.x2, s.y2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Frost-valve anchor nodes at both ends
+      this.drawFrostValve(ctx, s.x1, s.y1);
+      this.drawFrostValve(ctx, s.x2, s.y2);
+    }
+    ctx.restore();
+  }
+
+  drawFrostValve(ctx, vx, vy) {
+    ctx.save();
+    ctx.fillStyle = "#0c2744";
+    ctx.strokeStyle = "#7dd3fc";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(vx, vy, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(vx, vy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawFrostFractures(ctx) {
+    ctx.save();
+    ctx.strokeStyle = "rgba(224, 242, 254, 0.52)";
+    ctx.lineWidth = 1.4;
+    ctx.shadowColor = "rgba(125, 211, 252, 0.65)";
+    ctx.shadowBlur = 6;
+
+    for (const path of this.fractures) {
+      ctx.beginPath();
+      path.forEach(([fx, fy], idx) => {
+        if (idx === 0) ctx.moveTo(fx, fy);
+        else ctx.lineTo(fx, fy);
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawFrostParticles(ctx) {
     ctx.save();
     for (const p of this.particles) {
       ctx.fillStyle = `rgba(186, 230, 253, ${p.alpha})`;
@@ -180,29 +432,31 @@ class Renderer {
     }
     ctx.restore();
   }
+}
 
-  drawPlayingPlaceholder(selectedLevel) {
-    const { ctx } = this;
-    ctx.save();
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#e0f2fe";
-    ctx.font = "600 36px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText(`SECTOR 0${selectedLevel} ACTIVE`, LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 16);
-    ctx.fillStyle = "#7dd3fc";
-    ctx.font = "400 18px 'Segoe UI', system-ui, sans-serif";
-    ctx.fillText("Press P or ESC to open Stasis Pause Menu", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 + 24);
-    ctx.restore();
+class Renderer {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.environment = new CryoVaultEnvironment();
+  }
+
+  update(dt) {
+    this.environment.update(dt);
+  }
+
+  render(stateManager, fps, selectedLevel) {
+    this.environment.render(this.ctx);
+    this.drawHud(stateManager.current, fps, selectedLevel);
   }
 
   drawHud(stateName, fps, selectedLevel) {
     const { ctx } = this;
     ctx.save();
-    ctx.fillStyle = "rgba(186, 230, 253, 0.65)";
+    ctx.fillStyle = "rgba(186, 230, 253, 0.72)";
     ctx.font = "500 13px 'Consolas', monospace";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText(`STATE: ${stateName} | SECTOR: 0${selectedLevel} | FPS: ${Math.round(fps)}`, 16, 14);
+    ctx.fillText(`STATE: ${stateName} | SECTOR: 0${selectedLevel} | FPS: ${Math.round(fps)}`, 64, 18);
     ctx.restore();
   }
 }
