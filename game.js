@@ -111,7 +111,7 @@ class Monochord {
     this.bridgeRatio = initialBridge;
     this.targetBridgeRatio = initialBridge;
     this.baseFreq = baseFreq;
-    this.tolerance = 0.025;
+    this.tolerance = 0.02; // 2% positioning tolerance
     this.pluckEnergy = 0;
   }
 
@@ -134,6 +134,14 @@ class Monochord {
       leftLength: total * this.bridgeRatio,
       rightLength: total * (1 - this.bridgeRatio),
     };
+  }
+
+  getFormattedCurrentRatio() {
+    const { leftLength, rightLength } = this.getStringSections();
+    if (leftLength <= rightLength) {
+      return `1:${(rightLength / leftLength).toFixed(2)}`;
+    }
+    return `${(leftLength / rightLength).toFixed(2)}:1`;
   }
 
   getBridgePoint() {
@@ -197,11 +205,16 @@ class Monochord {
     ctx.fill();
     ctx.stroke();
 
-    // Target ratio badge above bridge
-    ctx.fillStyle = aligned ? "#6ee7b7" : "#bae6fd";
+    // Target & current ratio badge above bridge
+    ctx.fillStyle = aligned ? "#6ee7b7" : "#fbbf24";
     ctx.font = "600 12px 'Consolas', monospace";
     ctx.textAlign = "center";
-    ctx.fillText(`${this.targetRatio[0]}:${this.targetRatio[1]}`, bp.x, bp.y - 18);
+    const statusTag = aligned ? "ALIGNED" : this.getFormattedCurrentRatio();
+    ctx.fillText(
+      `T:${this.targetRatio[0]}:${this.targetRatio[1]} | ${statusTag}`,
+      bp.x,
+      bp.y - 18
+    );
     ctx.restore();
   }
 
@@ -281,9 +294,9 @@ class CryoVaultEnvironment {
     };
 
     this.monochords = [
-      new Monochord({ id: "M1", x1: 84, y1: 210, x2: 490, y2: 210, targetRatio: [1, 2], initialBridge: 0.25, baseFreq: 220 }),
-      new Monochord({ id: "M2", x1: 790, y1: 210, x2: 1196, y2: 210, targetRatio: [2, 3], initialBridge: 0.60, baseFreq: 261.63 }),
-      new Monochord({ id: "M3", x1: 340, y1: 600, x2: 940, y2: 600, targetRatio: [3, 4], initialBridge: 0.28, baseFreq: 196 }),
+      new Monochord({ id: "M1", x1: 84, y1: 210, x2: 490, y2: 210, targetRatio: [1, 2], initialBridge: 0.22, baseFreq: 220 }),
+      new Monochord({ id: "M2", x1: 790, y1: 210, x2: 1196, y2: 210, targetRatio: [2, 3], initialBridge: 0.62, baseFreq: 261.63 }),
+      new Monochord({ id: "M3", x1: 340, y1: 600, x2: 940, y2: 600, targetRatio: [1, 1], initialBridge: 0.28, baseFreq: 196 }),
     ];
 
     this.fractures = [
@@ -757,8 +770,10 @@ class Renderer {
     const { ctx } = this;
     const monochords = this.environment.monochords;
     const tunedCount = monochords.filter((m) => m.isAligned).length;
+    const puzzleSolved = tunedCount === monochords.length;
     const displayMono = activeMonochord || monochords[0];
-    const sections = displayMono.getStringSections();
+    const currentRatio = displayMono.getFormattedCurrentRatio();
+    const aligned = displayMono.isAligned;
 
     ctx.save();
     ctx.fillStyle = "rgba(186, 230, 253, 0.72)";
@@ -767,14 +782,25 @@ class Renderer {
     ctx.textBaseline = "top";
     ctx.fillText(`STATE: ${stateName} | SECTOR: 0${selectedLevel} | FPS: ${Math.round(fps)}`, 64, 18);
 
-    // Clear Target Ratio & String Section HUD
+    // Clear Target Ratio, Current Ratio, and Alignment Feedback HUD
     ctx.textAlign = "right";
-    ctx.fillStyle = displayMono.isAligned ? "#6ee7b7" : "#e0f2fe";
-    ctx.font = "700 15px 'Consolas', monospace";
+    ctx.fillStyle = aligned ? "#6ee7b7" : "#fbbf24";
+    ctx.font = "700 14px 'Consolas', monospace";
+    const feedback = aligned ? "ALIGNED (HARMONIC LOCK)" : "MISALIGNED (ADJUST BRIDGE)";
     ctx.fillText(
-      `TARGET (${displayMono.id}): ${displayMono.targetRatio[0]}:${displayMono.targetRatio[1]}  |  SECTIONS: ${Math.round(sections.leftLength)}/${Math.round(sections.rightLength)}px  |  TUNED: ${tunedCount}/${monochords.length}`,
+      `[${displayMono.id}] TARGET: ${displayMono.targetRatio[0]}:${displayMono.targetRatio[1]} | CURRENT: ${currentRatio} | ${feedback}`,
       LOGICAL_WIDTH - 64,
-      16
+      14
+    );
+
+    ctx.fillStyle = puzzleSolved ? "#34d399" : "#7dd3fc";
+    ctx.font = "600 13px 'Consolas', monospace";
+    ctx.fillText(
+      puzzleSolved
+        ? `CHAMBER HARMONIZED (${tunedCount}/${monochords.length}) — PUZZLE ACCEPTED`
+        : `TUNED: ${tunedCount}/${monochords.length} (TOLERANCE ±2%)`,
+      LOGICAL_WIDTH - 64,
+      34
     );
     ctx.restore();
   }
