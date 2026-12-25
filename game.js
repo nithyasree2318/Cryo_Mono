@@ -113,6 +113,13 @@ class Monochord {
     this.baseFreq = baseFreq;
     this.tolerance = 0.02; // 2% positioning tolerance
     this.pluckEnergy = 0;
+    this.active = false;
+    this.valveAnim = 0;
+  }
+
+  toggleValve() {
+    this.active = !this.active;
+    return this.active;
   }
 
   get length() {
@@ -125,7 +132,7 @@ class Monochord {
   }
 
   get isAligned() {
-    return Math.abs(this.bridgeRatio - this.targetPosition) <= this.tolerance;
+    return this.active && Math.abs(this.bridgeRatio - this.targetPosition) <= this.tolerance;
   }
 
   getStringSections() {
@@ -152,18 +159,23 @@ class Monochord {
   }
 
   setBridgeRatio(ratio) {
+    if (!this.active) return;
     this.targetBridgeRatio = Math.max(0.08, Math.min(0.92, ratio));
   }
 
   moveBridge(delta) {
+    if (!this.active) return;
     this.setBridgeRatio(this.targetBridgeRatio + delta);
   }
 
   pluck() {
+    if (!this.active) return;
     this.pluckEnergy = 1.0;
   }
 
   update(dt) {
+    const targetAnim = this.active ? 1 : 0;
+    this.valveAnim += (targetAnim - this.valveAnim) * Math.min(1, 10 * dt);
     this.bridgeRatio += (this.targetBridgeRatio - this.bridgeRatio) * Math.min(1, 18 * dt);
     if (this.pluckEnergy > 0) {
       this.pluckEnergy = Math.max(0, this.pluckEnergy - dt * 1.4);
@@ -173,32 +185,38 @@ class Monochord {
   render(ctx, time, isFocused) {
     const bp = this.getBridgePoint();
     const aligned = this.isAligned;
-    const strokeColor = aligned ? "#6ee7b7" : isFocused ? "#e0f2fe" : "#bae6fd";
+    const strokeColor = !this.active
+      ? "rgba(125, 211, 252, 0.35)"
+      : aligned
+      ? "#6ee7b7"
+      : isFocused
+      ? "#e0f2fe"
+      : "#bae6fd";
     const glowColor = aligned ? "#10b981" : "#38bdf8";
 
-    // Draw two divided vibrating segments
+    // Draw two divided vibrating segments (still when valve is inactive)
     this.drawSegment(ctx, this.x1, this.y1, bp.x, bp.y, time, 1 / this.bridgeRatio, strokeColor, glowColor);
     this.drawSegment(ctx, bp.x, bp.y, this.x2, this.y2, time, 1 / (1 - this.bridgeRatio), strokeColor, glowColor);
 
-    // Frost-valve anchor nodes
-    this.drawValve(ctx, this.x1, this.y1, aligned);
-    this.drawValve(ctx, this.x2, this.y2, aligned);
+    // Frost-valve anchor nodes with rotation/glow animation
+    this.drawValve(ctx, this.x1, this.y1, time, aligned);
+    this.drawValve(ctx, this.x2, this.y2, time, aligned);
 
     // Movable bridge
     ctx.save();
     if (isFocused) {
-      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeStyle = this.active ? "#38bdf8" : "rgba(125, 211, 252, 0.4)";
       ctx.lineWidth = 2;
       ctx.shadowColor = "#38bdf8";
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = this.active ? 12 : 4;
       ctx.beginPath();
       ctx.arc(bp.x, bp.y, 17, 0, Math.PI * 2);
       ctx.stroke();
       ctx.shadowBlur = 0;
     }
 
-    ctx.fillStyle = aligned ? "#065f46" : isFocused ? "#0e4a70" : "#0c2d48";
-    ctx.strokeStyle = aligned ? "#6ee7b7" : isFocused ? "#e0f2fe" : "#7dd3fc";
+    ctx.fillStyle = !this.active ? "#0a192c" : aligned ? "#065f46" : isFocused ? "#0e4a70" : "#0c2d48";
+    ctx.strokeStyle = !this.active ? "rgba(125, 211, 252, 0.4)" : aligned ? "#6ee7b7" : isFocused ? "#e0f2fe" : "#7dd3fc";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(bp.x - 7, bp.y - 12, 14, 24, 3);
@@ -206,10 +224,10 @@ class Monochord {
     ctx.stroke();
 
     // Target & current ratio badge above bridge
-    ctx.fillStyle = aligned ? "#6ee7b7" : "#fbbf24";
+    ctx.fillStyle = !this.active ? "rgba(148, 163, 184, 0.85)" : aligned ? "#6ee7b7" : "#fbbf24";
     ctx.font = "600 12px 'Consolas', monospace";
     ctx.textAlign = "center";
-    const statusTag = aligned ? "ALIGNED" : this.getFormattedCurrentRatio();
+    const statusTag = !this.active ? "VALVE OFF" : aligned ? "ALIGNED" : this.getFormattedCurrentRatio();
     ctx.fillText(
       `T:${this.targetRatio[0]}:${this.targetRatio[1]} | ${statusTag}`,
       bp.x,
@@ -226,14 +244,14 @@ class Monochord {
     const len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len;
     const ny = dx / len;
-    const amp = 2.5 + this.pluckEnergy * 7.5;
+    const amp = (2.5 + this.pluckEnergy * 7.5) * this.valveAnim;
     const vib = Math.sin(time * 8 * freqScale) * amp;
 
     ctx.save();
     ctx.shadowColor = glowColor;
-    ctx.shadowBlur = this.isAligned ? 16 : 10;
+    ctx.shadowBlur = this.active ? (this.isAligned ? 16 : 10) : 0;
     ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = this.active ? 2.2 : 1.5;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.quadraticCurveTo(midX + nx * vib, midY + ny * vib, ex, ey);
@@ -241,19 +259,33 @@ class Monochord {
     ctx.restore();
   }
 
-  drawValve(ctx, vx, vy, aligned) {
+  drawValve(ctx, vx, vy, time, aligned) {
     ctx.save();
+    ctx.translate(vx, vy);
+    ctx.rotate(this.valveAnim * Math.PI * 0.75 + (this.active ? time * 0.9 : 0));
+
     ctx.fillStyle = "#0c2744";
-    ctx.strokeStyle = aligned ? "#6ee7b7" : "#7dd3fc";
+    ctx.strokeStyle = !this.active ? "rgba(125, 211, 252, 0.45)" : aligned ? "#6ee7b7" : "#7dd3fc";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(vx, vy, 10, 0, Math.PI * 2);
+    ctx.arc(0, 0, 11, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = aligned ? "#34d399" : "#38bdf8";
+    // Cryo-valve spokes
     ctx.beginPath();
-    ctx.arc(vx, vy, 4, 0, Math.PI * 2);
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(8, 0);
+    ctx.moveTo(0, -8);
+    ctx.lineTo(0, 8);
+    ctx.stroke();
+
+    // Inner core glow
+    ctx.fillStyle = !this.active ? "#1e3a5f" : aligned ? "#34d399" : "#38bdf8";
+    ctx.shadowColor = this.active ? (aligned ? "#34d399" : "#38bdf8") : "transparent";
+    ctx.shadowBlur = this.active ? 10 : 0;
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.5 + this.valveAnim * 1.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -741,7 +773,10 @@ class Player {
       ctx.fillStyle = "rgba(186, 230, 253, 0.92)";
       ctx.font = "600 12px 'Consolas', monospace";
       ctx.textAlign = "center";
-      ctx.fillText("[Q/E] SLIDE BRIDGE  [F] PLUCK", this.x + this.width / 2, this.y - 12);
+      const prompt = this.nearbyMonochord.active
+        ? "[V] DEACTIVATE  [Q/E] BRIDGE  [F] PLUCK"
+        : "[V] ACTIVATE FROST VALVE";
+      ctx.fillText(prompt, this.x + this.width / 2, this.y - 12);
       ctx.restore();
     }
   }
@@ -972,6 +1007,15 @@ class Game {
       return;
     }
 
+    if (current === GameState.PLAYING && event.code === "KeyV") {
+      const m = this.player.nearbyMonochord || this.selectedMonochord;
+      if (m) {
+        const nowActive = m.toggleValve();
+        this.sound.playChime(nowActive ? 659.25 : 349.23, 0.14);
+      }
+      return;
+    }
+
     if (current === GameState.PLAYING && event.code === "KeyF") {
       const m = this.player.nearbyMonochord || this.selectedMonochord;
       if (m) {
@@ -1019,8 +1063,18 @@ class Game {
       const bp = m.getBridgePoint();
       if (Math.hypot(pt.x - bp.x, pt.y - bp.y) <= 28) {
         this.selectedMonochord = m;
-        this.draggingMonochord = m;
-        this.sound.playChime(587.33, 0.06);
+        if (m.active) {
+          this.draggingMonochord = m;
+          this.sound.playChime(587.33, 0.06);
+        } else {
+          this.sound.playChime(260, 0.06);
+        }
+        break;
+      }
+      if (Math.hypot(pt.x - m.x1, pt.y - m.y1) <= 20 || Math.hypot(pt.x - m.x2, pt.y - m.y2) <= 20) {
+        this.selectedMonochord = m;
+        const nowActive = m.toggleValve();
+        this.sound.playChime(nowActive ? 659.25 : 349.23, 0.14);
         break;
       }
     }
