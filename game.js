@@ -312,6 +312,7 @@ class BarrierSystem {
     this.phaseIndex = 0;
     this.phaseDuration = 4.0;
     this.phaseTimer = 0;
+    this.enabled = true;
 
     this.barriers = [
       { type: BarrierType.RED, x: 380, y: 290, w: 16, h: 100, anim: 1 },
@@ -329,6 +330,7 @@ class BarrierSystem {
   }
 
   update(dt) {
+    if (!this.enabled) return;
     this.phaseTimer += dt;
     if (this.phaseTimer >= this.phaseDuration) {
       this.phaseTimer -= this.phaseDuration;
@@ -343,11 +345,13 @@ class BarrierSystem {
   }
 
   getActiveBarriers() {
+    if (!this.enabled) return [];
     const activeType = this.currentPhase;
     return this.barriers.filter((b) => b.type === activeType);
   }
 
   render(ctx) {
+    if (!this.enabled) return;
     const warning = this.timeRemaining <= 0.8;
     const pulse = warning ? 0.55 + 0.45 * Math.sin(this.phaseTimer * 22) : 1;
 
@@ -543,6 +547,44 @@ class CryoVaultEnvironment {
         [890, 390], [914, 405], [944, 395],
       ],
     ];
+  }
+
+  configureLevel(selectedLevel) {
+    if (selectedLevel === 1) {
+      // Tutorial Vault: 1 monochord, 1 movable bridge, simple platforms, no barrier timing
+      this.barrierSystem.enabled = false;
+      this.icePlatforms = [
+        { x: 140, y: 530, w: 220, h: 22 },
+        { x: 920, y: 530, w: 220, h: 22 },
+      ];
+      this.monochords = [
+        new Monochord({
+          id: "M1",
+          x1: 240,
+          y1: 360,
+          x2: 1040,
+          y2: 360,
+          targetRatio: [1, 2],
+          initialBridge: 0.2,
+          baseFreq: 220,
+        }),
+      ];
+    } else {
+      this.barrierSystem.enabled = true;
+      this.icePlatforms = [
+        { x: 110, y: 540, w: 220, h: 24 },
+        { x: 950, y: 540, w: 220, h: 24 },
+        { x: 240, y: 390, w: 200, h: 22 },
+        { x: 840, y: 390, w: 200, h: 22 },
+        { x: 510, y: 265, w: 260, h: 22 },
+      ];
+      this.monochords = [
+        new Monochord({ id: "M1", x1: 84, y1: 210, x2: 490, y2: 210, targetRatio: [1, 2], initialBridge: 0.22, baseFreq: 220 }),
+        new Monochord({ id: "M2", x1: 790, y1: 210, x2: 1196, y2: 210, targetRatio: [2, 3], initialBridge: 0.62, baseFreq: 261.63 }),
+        new Monochord({ id: "M3", x1: 340, y1: 600, x2: 940, y2: 600, targetRatio: [1, 1], initialBridge: 0.28, baseFreq: 196 }),
+      ];
+    }
+    this.fractureSystem.reset(selectedLevel);
   }
 
   update(dt, selectedLevel = 1) {
@@ -1026,16 +1068,28 @@ class Renderer {
     ctx.textBaseline = "top";
     ctx.fillText(`STATE: ${stateName} | SECTOR: 0${selectedLevel} | FPS: ${Math.round(fps)}`, 64, 18);
 
-    // Barrier phase indicator
+    // Barrier phase indicator (hidden in Tutorial Vault)
     const bs = this.environment.barrierSystem;
-    const phaseColor = BARRIER_COLORS[bs.currentPhase].main;
-    ctx.fillStyle = phaseColor;
-    ctx.font = "700 13px 'Consolas', monospace";
-    ctx.fillText(
-      `BARRIER PHASE: ${bs.currentPhase} (${bs.timeRemaining.toFixed(1)}s)`,
-      64,
-      36
-    );
+    if (bs.enabled) {
+      const phaseColor = BARRIER_COLORS[bs.currentPhase].main;
+      ctx.fillStyle = phaseColor;
+      ctx.font = "700 13px 'Consolas', monospace";
+      ctx.fillText(
+        `BARRIER PHASE: ${bs.currentPhase} (${bs.timeRemaining.toFixed(1)}s)`,
+        64,
+        36
+      );
+    } else if (selectedLevel === 1) {
+      const m = monochords[0];
+      const guide = !m.active
+        ? "TUTORIAL VAULT — Step 1: Press [E] or click a Frost Valve to activate the string."
+        : !m.isAligned
+        ? "Step 2: Drag the Bridge (or press [Q]) to divide the string into 1:2 (33% / 67%)."
+        : "Harmonic Lock Achieved! Press [F] to pluck the 1:2 ratio.";
+      ctx.fillStyle = m.isAligned ? "#6ee7b7" : "#bae6fd";
+      ctx.font = "600 13px 'Consolas', monospace";
+      ctx.fillText(guide, 64, 36);
+    }
 
     // Clear Target Ratio, Current Ratio, and Alignment Feedback HUD
     ctx.textAlign = "right";
@@ -1119,7 +1173,8 @@ class Game {
     this.player.y = LOGICAL_HEIGHT - 52 - 44;
     this.player.vx = 0;
     this.player.vy = 0;
-    this.renderer.environment.fractureSystem.reset(this.selectedLevel);
+    this.renderer.environment.configureLevel(this.selectedLevel);
+    this.selectedMonochord = this.renderer.environment.monochords[0];
     this.transitionTo(GameState.PLAYING);
   }
 
