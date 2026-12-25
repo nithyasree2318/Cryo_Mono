@@ -1232,7 +1232,7 @@ class Renderer {
       : "ACTIVE";
     ctx.fillStyle = stateName === GameState.GAME_OVER ? "#f87171" : stateName === GameState.LEVEL_COMPLETE ? "#34d399" : "#7dd3fc";
     ctx.font = "600 11px 'Consolas', monospace";
-    ctx.fillText(`PLAYER: ${playerStatus}  |  FPS: ${Math.round(fps)}`, 64, 32);
+    ctx.fillText(`PLAYER: ${playerStatus}`, 64, 32);
 
     // Center: Objective, Barrier Phase, Hazard Warning
     ctx.textAlign = "center";
