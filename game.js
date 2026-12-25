@@ -1240,6 +1240,16 @@ class Game {
     this.keys.add(event.code);
     const { current } = this.stateManager;
 
+    // R for instant restart
+    if (
+      event.code === "KeyR" &&
+      (current === GameState.PLAYING || current === GameState.PAUSED || current === GameState.GAME_OVER)
+    ) {
+      this.sound.playChime(659.25, 0.12);
+      this.startSector();
+      return;
+    }
+
     if (current === GameState.PLAYING && event.code === "Tab") {
       event.preventDefault();
       const list = this.renderer.environment.monochords;
@@ -1249,7 +1259,8 @@ class Game {
       return;
     }
 
-    if (current === GameState.PLAYING && event.code === "KeyV") {
+    // E for interaction (toggle frost valve)
+    if (current === GameState.PLAYING && (event.code === "KeyE" || event.code === "KeyV")) {
       const m = this.player.nearbyMonochord || this.selectedMonochord;
       if (m) {
         const nowActive = m.toggleValve();
@@ -1268,8 +1279,18 @@ class Game {
       return;
     }
 
-    if (current === GameState.TITLE && event.key === "Enter") {
+    // Space or Enter for confirmation in menus/overlays
+    if (current === GameState.TITLE && (event.key === "Enter" || event.code === "Space")) {
+      event.preventDefault();
       this.sound.playChime(659.25, 0.12);
+      this.startSector();
+    } else if (current === GameState.GAME_OVER && (event.key === "Enter" || event.code === "Space")) {
+      event.preventDefault();
+      this.sound.playChime(659.25, 0.12);
+      this.startSector();
+    } else if (current === GameState.PAUSED && event.code === "Space") {
+      event.preventDefault();
+      this.sound.playChime(587.33, 0.08);
       this.transitionTo(GameState.PLAYING);
     } else if (
       (current === GameState.PLAYING || current === GameState.PAUSED) &&
