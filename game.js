@@ -392,6 +392,96 @@ class BarrierSystem {
 }
 
 /**
+ * Brittle frost fracture hazards on icy surfaces with INACTIVE, WARNING, and ACTIVE states.
+ */
+class FrostFractureSystem {
+  constructor() {
+    this.cyclingEnabled = false;
+    this.timer = 0;
+    this.inactiveDuration = 3.0;
+    this.warningDuration = 1.2;
+    this.activeDuration = 1.8;
+
+    this.zones = [
+      { x: 460, y: LOGICAL_HEIGHT - 52, w: 96, h: 16, phaseOffset: 0 },
+      { x: 740, y: LOGICAL_HEIGHT - 52, w: 96, h: 16, phaseOffset: 2.5 },
+      { x: 270, y: 390, w: 80, h: 14, phaseOffset: 1.2 },
+    ];
+  }
+
+  reset(selectedLevel) {
+    this.timer = 0;
+    this.cyclingEnabled = selectedLevel > 1;
+  }
+
+  getZoneState(zone) {
+    if (!this.cyclingEnabled) return "INACTIVE";
+    const cycle = this.inactiveDuration + this.warningDuration + this.activeDuration;
+    const t = (this.timer + zone.phaseOffset) % cycle;
+    if (t < this.inactiveDuration) return "INACTIVE";
+    if (t < this.inactiveDuration + this.warningDuration) return "WARNING";
+    return "ACTIVE";
+  }
+
+  update(dt, environment, selectedLevel) {
+    if (selectedLevel === 1 && !this.cyclingEnabled) {
+      if (environment.monochords.some((m) => m.isAligned)) {
+        this.cyclingEnabled = true;
+      }
+    }
+    if (this.cyclingEnabled) {
+      this.timer += dt;
+    }
+  }
+
+  checkPlayerCollision(player) {
+    if (!this.cyclingEnabled) return false;
+    for (const z of this.zones) {
+      if (this.getZoneState(z) !== "ACTIVE") continue;
+      const hitX = player.x + player.width - 4 > z.x && player.x + 4 < z.x + z.w;
+      const hitY = player.y + player.height >= z.y - 10 && player.y < z.y + z.h;
+      if (hitX && hitY) return true;
+    }
+    return false;
+  }
+
+  render(ctx) {
+    for (const z of this.zones) {
+      const state = this.getZoneState(z);
+      ctx.save();
+
+      if (state === "INACTIVE") {
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.35)";
+        ctx.lineWidth = 1.4;
+      } else if (state === "WARNING") {
+        const pulse = 0.5 + 0.5 * Math.sin(this.timer * 20);
+        ctx.strokeStyle = `rgba(251, 191, 36, ${0.55 + 0.45 * pulse})`;
+        ctx.shadowColor = "#fbbf24";
+        ctx.shadowBlur = 10 * pulse;
+        ctx.lineWidth = 2;
+      } else {
+        ctx.strokeStyle = "#f87171";
+        ctx.shadowColor = "#f87171";
+        ctx.shadowBlur = 14;
+        ctx.lineWidth = 2.5;
+        ctx.fillStyle = "rgba(248, 113, 113, 0.32)";
+        ctx.fillRect(z.x, z.y - 10, z.w, 12);
+      }
+
+      // Jagged visible crack lines
+      ctx.beginPath();
+      ctx.moveTo(z.x + 4, z.y + 2);
+      ctx.lineTo(z.x + z.w * 0.3, z.y - 2);
+      ctx.lineTo(z.x + z.w * 0.6, z.y + 3);
+      ctx.lineTo(z.x + z.w - 4, z.y - 1);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+}
+
+/**
  * Renders the single-screen 2D Cryogenic Storage Vault environment:
  * frozen walls, metallic structures, ice platforms, frost-valve monochord arrays,
  * glowing vibrating strings, movable bridge tracks, and frost fractures.
@@ -400,6 +490,7 @@ class CryoVaultEnvironment {
   constructor() {
     this.time = 0;
     this.barrierSystem = new BarrierSystem();
+    this.fractureSystem = new FrostFractureSystem();
 
     this.particles = Array.from({ length: 56 }, () => ({
       x: Math.random() * LOGICAL_WIDTH,
@@ -454,9 +545,10 @@ class CryoVaultEnvironment {
     ];
   }
 
-  update(dt) {
+  update(dt, selectedLevel = 1) {
     this.time += dt;
     this.barrierSystem.update(dt);
+    this.fractureSystem.update(dt, this, selectedLevel);
     for (const m of this.monochords) {
       m.update(dt);
     }
@@ -481,6 +573,7 @@ class CryoVaultEnvironment {
     this.barrierSystem.render(ctx);
     this.drawMonochordStringsAndValves(ctx, activeMonochord);
     this.drawFrostFractures(ctx);
+    this.fractureSystem.render(ctx);
     this.drawFrostParticles(ctx);
   }
 
@@ -904,8 +997,8 @@ class Renderer {
     this.environment = new CryoVaultEnvironment();
   }
 
-  update(dt) {
-    this.environment.update(dt);
+  update(dt, selectedLevel) {
+    this.environment.update(dt, selectedLevel);
   }
 
   render(stateManager, fps, selectedLevel, player, selectedMonochord) {
@@ -989,6 +1082,7 @@ class Game {
       [GameState.LEVEL_SELECT]: document.getElementById("screenLevels"),
       [GameState.INSTRUCTIONS]: document.getElementById("screenInstructions"),
       [GameState.PAUSED]: document.getElementById("screenPaused"),
+      [GameState.GAME_OVER]: document.getElementById("screenGameOver"),
     };
 
     this.loop = this.loop.bind(this);
@@ -1018,6 +1112,15 @@ class Game {
     this.canvas.width = LOGICAL_WIDTH * dpr;
     this.canvas.height = LOGICAL_HEIGHT * dpr;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  startSector() {
+    this.player.x = 150;
+    this.player.y = LOGICAL_HEIGHT - 52 - 44;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.renderer.environment.fractureSystem.reset(this.selectedLevel);
+    this.transitionTo(GameState.PLAYING);
   }
 
   transitionTo(nextState) {
@@ -1050,6 +1153,8 @@ class Game {
     const btnResume = document.getElementById("btnResume");
     const btnPauseSound = document.getElementById("btnPauseSound");
     const btnExitToMenu = document.getElementById("btnExitToMenu");
+    const btnRetry = document.getElementById("btnRetry");
+    const btnGameOverMenu = document.getElementById("btnGameOverMenu");
     const levelCards = document.querySelectorAll(".level-card");
 
     const syncSoundButtons = () => {
@@ -1061,7 +1166,7 @@ class Game {
 
     btnPlay.addEventListener("click", () => {
       this.sound.playChime(659.25, 0.12);
-      this.transitionTo(GameState.PLAYING);
+      this.startSector();
     });
 
     btnLevels.addEventListener("click", () => {
@@ -1091,7 +1196,7 @@ class Game {
 
     btnLevelsPlay.addEventListener("click", () => {
       this.sound.playChime(659.25, 0.12);
-      this.transitionTo(GameState.PLAYING);
+      this.startSector();
     });
 
     btnInstructionsBack.addEventListener("click", () => {
@@ -1105,6 +1210,16 @@ class Game {
     });
 
     btnExitToMenu.addEventListener("click", () => {
+      this.sound.playChime(392, 0.1);
+      this.transitionTo(GameState.TITLE);
+    });
+
+    btnRetry.addEventListener("click", () => {
+      this.sound.playChime(659.25, 0.12);
+      this.startSector();
+    });
+
+    btnGameOverMenu.addEventListener("click", () => {
       this.sound.playChime(392, 0.1);
       this.transitionTo(GameState.TITLE);
     });
@@ -1232,9 +1347,13 @@ class Game {
     }
 
     this.stateManager.update(dt);
-    this.renderer.update(dt);
+    this.renderer.update(dt, this.selectedLevel);
     if (this.stateManager.current === GameState.PLAYING) {
       this.player.update(dt, this.keys, this.renderer.environment);
+      if (this.renderer.environment.fractureSystem.checkPlayerCollision(this.player)) {
+        this.sound.playChime(196, 0.22);
+        this.transitionTo(GameState.GAME_OVER);
+      }
       if (this.player.nearbyMonochord) {
         this.selectedMonochord = this.player.nearbyMonochord;
       } else if (this.selectedMonochord) {
