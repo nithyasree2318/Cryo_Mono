@@ -332,9 +332,7 @@ class CryoVaultEnvironment {
     ctx.fillRect(x + w - 2, y + 2, 6, 16);
 
     // Sliding bridge position
-    const travel = w - bridgeW;
-    const t = (Math.sin(this.time * 0.85) + 1) * 0.5;
-    const bx = x + travel * t;
+    const bx = this.getBridgeX();
 
     const bGrad = ctx.createLinearGradient(bx, y, bx, y + bridgeH);
     bGrad.addColorStop(0, "#bae6fd");
@@ -354,6 +352,21 @@ class CryoVaultEnvironment {
     ctx.arc(bx + bridgeW - 12, y + bridgeH / 2, 3, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  getBridgeX() {
+    const { x, w, bridgeW } = this.bridgeTrack;
+    const travel = w - bridgeW;
+    const t = (Math.sin(this.time * 0.85) + 1) * 0.5;
+    return x + travel * t;
+  }
+
+  getSolidPlatforms() {
+    const { y, bridgeW, bridgeH } = this.bridgeTrack;
+    return [
+      ...this.icePlatforms,
+      { x: this.getBridgeX(), y, w: bridgeW, h: bridgeH },
+    ];
   }
 
   drawMonochordStringsAndValves(ctx) {
@@ -434,6 +447,164 @@ class CryoVaultEnvironment {
   }
 }
 
+class Player {
+  constructor(x, y) {
+    this.x = x;
+    this.y = y;
+    this.width = 28;
+    this.height = 44;
+    this.vx = 0;
+    this.vy = 0;
+    this.speed = 260;
+    this.jumpForce = -520;
+    this.gravity = 1280;
+    this.grounded = false;
+    this.facing = 1;
+    this.animTime = 0;
+    this.state = "idle";
+    this.nearbyValve = null;
+  }
+
+  update(dt, keys, environment) {
+    const moveLeft = keys.has("ArrowLeft") || keys.has("KeyA");
+    const moveRight = keys.has("ArrowRight") || keys.has("KeyD");
+    const jumpPressed = keys.has("ArrowUp") || keys.has("KeyW") || keys.has("Space");
+
+    let targetVx = 0;
+    if (moveLeft) targetVx -= this.speed;
+    if (moveRight) targetVx += this.speed;
+
+    // Smooth horizontal acceleration/deceleration
+    const accel = this.grounded ? 14 : 9;
+    this.vx += (targetVx - this.vx) * Math.min(1, accel * dt);
+    if (Math.abs(this.vx) < 2 && targetVx === 0) this.vx = 0;
+
+    if (targetVx !== 0) {
+      this.facing = targetVx > 0 ? 1 : -1;
+    }
+
+    if (jumpPressed && this.grounded) {
+      this.vy = this.jumpForce;
+      this.grounded = false;
+    }
+
+    this.vy += this.gravity * dt;
+
+    // Horizontal movement + wall boundary clamp
+    this.x += this.vx * dt;
+    const minX = 52;
+    const maxX = LOGICAL_WIDTH - 52 - this.width;
+    if (this.x < minX) {
+      this.x = minX;
+      this.vx = 0;
+    } else if (this.x > maxX) {
+      this.x = maxX;
+      this.vx = 0;
+    }
+
+    // Vertical movement + platform/floor collision
+    const prevBottom = this.y + this.height;
+    this.y += this.vy * dt;
+    this.grounded = false;
+
+    const minY = 52;
+    const floorY = LOGICAL_HEIGHT - 52 - this.height;
+    if (this.y < minY) {
+      this.y = minY;
+      this.vy = 0;
+    } else if (this.y >= floorY) {
+      this.y = floorY;
+      this.vy = 0;
+      this.grounded = true;
+    }
+
+    // Solid platforms & movable bridge
+    if (this.vy >= 0) {
+      for (const plat of environment.getSolidPlatforms()) {
+        const withinX = this.x + this.width > plat.x + 2 && this.x < plat.x + plat.w - 2;
+        const crossedTop = prevBottom <= plat.y + 6 && this.y + this.height >= plat.y;
+        if (withinX && crossedTop) {
+          this.y = plat.y - this.height;
+          this.vy = 0;
+          this.grounded = true;
+          break;
+        }
+      }
+    }
+
+    // Animation state
+    this.state = Math.abs(this.vx) > 15 ? "walk" : "idle";
+    this.animTime += dt;
+
+    // Check nearby frost-valve puzzle object
+    this.nearbyValve = this.findNearbyValve(environment);
+  }
+
+  findNearbyValve(environment) {
+    const cx = this.x + this.width / 2;
+    const cy = this.y + this.height / 2;
+    for (const s of environment.monochordArrays) {
+      if (Math.hypot(cx - s.x1, cy - s.y1) < 54 || Math.hypot(cx - s.x2, cy - s.y2) < 54) {
+        return s;
+      }
+    }
+    return null;
+  }
+
+  render(ctx) {
+    const isWalking = this.state === "walk";
+    const bob = isWalking
+      ? Math.abs(Math.sin(this.animTime * 12)) * -3
+      : Math.sin(this.animTime * 3) * 1.6;
+    const stride = isWalking ? Math.sin(this.animTime * 12) * 6 : 0;
+
+    ctx.save();
+    ctx.translate(this.x + this.width / 2, this.y + bob);
+    ctx.scale(this.facing, 1);
+
+    // Legs
+    ctx.fillStyle = "#0f2942";
+    ctx.fillRect(-8 + stride * 0.5, 28, 6, 16);
+    ctx.fillRect(2 - stride * 0.5, 28, 6, 16);
+
+    // Cryo-suit torso
+    ctx.fillStyle = "#164e63";
+    ctx.strokeStyle = "#7dd3fc";
+    ctx.lineWidth = 1.5;
+    ctx.fillRect(-11, 12, 22, 18);
+    ctx.strokeRect(-11, 12, 22, 18);
+
+    // Glowing frost-core
+    ctx.fillStyle = "#38bdf8";
+    ctx.shadowColor = "#38bdf8";
+    ctx.shadowBlur = 8;
+    ctx.fillRect(-3, 17, 6, 6);
+    ctx.shadowBlur = 0;
+
+    // Helmet & visor
+    ctx.fillStyle = "#0c2d48";
+    ctx.beginPath();
+    ctx.roundRect(-10, -2, 20, 15, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#bae6fd";
+    ctx.fillRect(1, 3, 7, 4);
+
+    ctx.restore();
+
+    // Interaction prompt near frost-valve
+    if (this.nearbyValve) {
+      ctx.save();
+      ctx.fillStyle = "rgba(186, 230, 253, 0.9)";
+      ctx.font = "600 12px 'Consolas', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("[E] TUNE VALVE", this.x + this.width / 2, this.y - 12);
+      ctx.restore();
+    }
+  }
+}
+
 class Renderer {
   constructor(ctx) {
     this.ctx = ctx;
@@ -444,8 +615,11 @@ class Renderer {
     this.environment.update(dt);
   }
 
-  render(stateManager, fps, selectedLevel) {
+  render(stateManager, fps, selectedLevel, player) {
     this.environment.render(this.ctx);
+    if (stateManager.current === GameState.PLAYING || stateManager.current === GameState.PAUSED) {
+      player.render(this.ctx);
+    }
     this.drawHud(stateManager.current, fps, selectedLevel);
   }
 
@@ -468,6 +642,8 @@ class Game {
     this.stateManager = new StateManager(GameState.BOOT);
     this.renderer = new Renderer(this.ctx);
     this.sound = new SoundManager();
+    this.player = new Player(150, LOGICAL_HEIGHT - 52 - 44);
+    this.keys = new Set();
     this.selectedLevel = 1;
 
     this.lastTimestamp = 0;
@@ -482,12 +658,14 @@ class Game {
 
     this.loop = this.loop.bind(this);
     this.handleKeyDown = this.handleKeyDown.bind(this);
+    this.handleKeyUp = this.handleKeyUp.bind(this);
   }
 
   init() {
     this.configureCanvas();
     this.bindMenuEvents();
     window.addEventListener("keydown", this.handleKeyDown);
+    window.addEventListener("keyup", this.handleKeyUp);
 
     this.transitionTo(GameState.TITLE);
     this.lastTimestamp = performance.now();
@@ -603,7 +781,15 @@ class Game {
   }
 
   handleKeyDown(event) {
+    this.keys.add(event.code);
     const { current } = this.stateManager;
+
+    if (current === GameState.PLAYING && event.code === "KeyE" && this.player.nearbyValve) {
+      this.player.nearbyValve.freq = this.player.nearbyValve.freq > 9 ? 6.0 : 12.0;
+      this.player.nearbyValve.amp = this.player.nearbyValve.amp > 6 ? 4.5 : 8.5;
+      this.sound.playChime(783.99, 0.14);
+      return;
+    }
 
     if (current === GameState.TITLE && event.key === "Enter") {
       this.sound.playChime(659.25, 0.12);
@@ -623,6 +809,10 @@ class Game {
     }
   }
 
+  handleKeyUp(event) {
+    this.keys.delete(event.code);
+  }
+
   loop(timestamp) {
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
     this.lastTimestamp = timestamp;
@@ -634,7 +824,10 @@ class Game {
 
     this.stateManager.update(dt);
     this.renderer.update(dt);
-    this.renderer.render(this.stateManager, this.fps, this.selectedLevel);
+    if (this.stateManager.current === GameState.PLAYING) {
+      this.player.update(dt, this.keys, this.renderer.environment);
+    }
+    this.renderer.render(this.stateManager, this.fps, this.selectedLevel, this.player);
 
     requestAnimationFrame(this.loop);
   }
