@@ -21,20 +21,61 @@ class SoundManager {
   constructor() {
     this.enabled = true;
     this.ctx = null;
+    this.masterGain = null;
+    this.ambientStarted = false;
+    this.lastBridgeTick = 0;
   }
 
   ensureContext() {
     if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.enabled ? 1 : 0;
+      this.masterGain.connect(this.ctx.destination);
     }
     if (this.ctx && this.ctx.state === "suspended") {
       this.ctx.resume();
     }
+    if (this.ctx && !this.ambientStarted) {
+      this.startAmbient();
+    }
+  }
+
+  startAmbient() {
+    if (!this.ctx || this.ambientStarted) return;
+    this.ambientStarted = true;
+
+    // Subtle cryogenic pad: two detuned low oscillators through a soft lowpass filter
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 340;
+
+    const ambGain = this.ctx.createGain();
+    ambGain.gain.value = 0.035;
+
+    const osc1 = this.ctx.createOscillator();
+    osc1.type = "sine";
+    osc1.frequency.value = 110;
+
+    const osc2 = this.ctx.createOscillator();
+    osc2.type = "triangle";
+    osc2.frequency.value = 164.81;
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(ambGain);
+    ambGain.connect(this.masterGain);
+
+    osc1.start();
+    osc2.start();
   }
 
   toggle() {
     this.enabled = !this.enabled;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.enabled ? 1 : 0, this.ctx.currentTime, 0.04);
+    }
     if (this.enabled) {
       this.playChime(587.33, 0.08);
     }
@@ -44,7 +85,7 @@ class SoundManager {
   playChime(freq = 523.25, duration = 0.09) {
     if (!this.enabled) return;
     this.ensureContext();
-    if (!this.ctx) return;
+    if (!this.ctx || !this.masterGain) return;
 
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
@@ -58,10 +99,23 @@ class SoundManager {
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    gain.connect(this.masterGain);
 
     osc.start(now);
     osc.stop(now + duration);
+  }
+
+  playBridgeTick() {
+    const now = performance.now();
+    if (now - this.lastBridgeTick < 85) return;
+    this.lastBridgeTick = now;
+    this.playChime(880, 0.03);
+  }
+
+  playSuccessChord() {
+    this.playChime(523.25, 0.18);
+    setTimeout(() => this.playChime(659.25, 0.2), 70);
+    setTimeout(() => this.playChime(783.99, 0.25), 140);
   }
 }
 
@@ -542,6 +596,7 @@ class CryoVaultEnvironment {
       driftX: (Math.random() - 0.5) * 8,
       alpha: 0.2 + Math.random() * 0.55,
     }));
+    this.burstParticles = [];
 
     this.icePlatforms = [
       { x: 110, y: 540, w: 220, h: 24 },
@@ -639,12 +694,35 @@ class CryoVaultEnvironment {
     this.fractureSystem.reset(selectedLevel);
   }
 
+  spawnBurst(x, y, color = "#7dd3fc", count = 14) {
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const speed = 40 + Math.random() * 90;
+      this.burstParticles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0.65,
+        maxLife: 0.65,
+        color,
+      });
+    }
+  }
+
   update(dt, selectedLevel = 1) {
     this.time += dt;
     this.barrierSystem.update(dt);
     this.fractureSystem.update(dt, this, selectedLevel);
     for (const m of this.monochords) {
       m.update(dt);
+    }
+    for (let i = this.burstParticles.length - 1; i >= 0; i--) {
+      const bp = this.burstParticles[i];
+      bp.x += bp.vx * dt;
+      bp.y += bp.vy * dt;
+      bp.life -= dt;
+      if (bp.life <= 0) this.burstParticles.splice(i, 1);
     }
     for (const p of this.particles) {
       p.y += p.speedY * dt;
@@ -896,6 +974,13 @@ class CryoVaultEnvironment {
       ctx.fillStyle = `rgba(186, 230, 253, ${p.alpha})`;
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const bp of this.burstParticles) {
+      ctx.globalAlpha = Math.max(0, bp.life / bp.maxLife);
+      ctx.fillStyle = bp.color;
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y, 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -1427,6 +1512,8 @@ class Game {
       if (m) {
         const nowActive = m.toggleValve();
         this.sound.playChime(nowActive ? 659.25 : 349.23, 0.14);
+        this.renderer.environment.spawnBurst(m.x1, m.y1, nowActive ? "#38bdf8" : "#64748b", 10);
+        this.renderer.environment.spawnBurst(m.x2, m.y2, nowActive ? "#38bdf8" : "#64748b", 10);
       }
       return;
     }
@@ -1514,6 +1601,7 @@ class Game {
     const lenSq = dx * dx + dy * dy || 1;
     const t = ((pt.x - m.x1) * dx + (pt.y - m.y1) * dy) / lenSq;
     m.setBridgeRatio(t);
+    this.sound.playBridgeTick();
   }
 
   handlePointerUp() {
@@ -1538,8 +1626,11 @@ class Game {
         this.transitionTo(GameState.GAME_OVER);
       } else if (this.renderer.environment.monochords.every((m) => m.isAligned)) {
         document.getElementById("completeSectorLabel").textContent = `SECTOR 0${this.selectedLevel} HARMONIZED`;
-        this.sound.playChime(523.25, 0.15);
-        this.sound.playChime(659.25, 0.18);
+        this.sound.playSuccessChord();
+        for (const m of this.renderer.environment.monochords) {
+          const bp = m.getBridgePoint();
+          this.renderer.environment.spawnBurst(bp.x, bp.y, "#34d399", 18);
+        }
         this.transitionTo(GameState.LEVEL_COMPLETE);
       }
       if (this.player.nearbyMonochord) {
