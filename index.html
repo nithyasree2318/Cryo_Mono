@@ -8,7 +8,115 @@
 </head>
 <body>
   <main class="game-container">
-    <canvas id="gameCanvas" width="1280" height="720" aria-label="G1718: Cryo Monochord"></canvas>
+    <div class="viewport-frame">
+      <canvas id="gameCanvas" width="1280" height="720" aria-label="G1718: Cryo Monochord"></canvas>
+
+      <!-- UI Overlay for Cryogenic Vault Menus -->
+      <div id="uiOverlay" class="ui-overlay">
+        <!-- Main Menu -->
+        <section id="screenTitle" class="screen active" aria-label="Main Menu">
+          <div class="vault-badge">CRYOGENIC STORAGE VAULT // SECTOR 1718</div>
+          <h1 class="game-title">
+            <span class="title-code">G1718:</span> CRYO MONOCHORD
+          </h1>
+          <p class="game-subtitle">THERMAL STASIS &amp; HARMONIC CONTAINMENT</p>
+
+          <nav class="menu-actions" aria-label="Main Menu Actions">
+            <button id="btnPlay" class="cryo-btn primary" type="button">
+              <span class="btn-glow"></span>
+              PLAY <span class="btn-tag" id="selectedLevelTag">SECTOR 01</span>
+            </button>
+            <button id="btnLevels" class="cryo-btn" type="button">LEVEL SELECTION</button>
+            <button id="btnInstructions" class="cryo-btn" type="button">INSTRUCTIONS</button>
+            <button id="btnSound" class="cryo-btn" type="button" aria-pressed="true">
+              SOUND: ON
+            </button>
+          </nav>
+        </section>
+
+        <!-- Level Selection -->
+        <section id="screenLevels" class="screen" aria-label="Level Selection" hidden>
+          <div class="panel-frost">
+            <div class="panel-header">
+              <h2>SELECT CRYO SECTOR</h2>
+              <span class="panel-status">4 CHAMBERS ONLINE</span>
+            </div>
+
+            <div class="level-grid" id="levelGrid">
+              <button class="level-card selected" data-level="1" type="button">
+                <span class="level-num">01</span>
+                <span class="level-name">Frost Gate</span>
+                <span class="level-temp">-120°C // STABLE</span>
+              </button>
+              <button class="level-card" data-level="2" type="button">
+                <span class="level-num">02</span>
+                <span class="level-name">Resonance Chamber</span>
+                <span class="level-temp">-165°C // NOMINAL</span>
+              </button>
+              <button class="level-card" data-level="3" type="button">
+                <span class="level-num">03</span>
+                <span class="level-name">Absolute Zero</span>
+                <span class="level-temp">-240°C // CRITICAL</span>
+              </button>
+              <button class="level-card" data-level="4" type="button">
+                <span class="level-num">04</span>
+                <span class="level-name">Core Monochord</span>
+                <span class="level-temp">-273°C // LOCKED-IN</span>
+              </button>
+            </div>
+
+            <div class="panel-footer">
+              <button id="btnLevelsBack" class="cryo-btn secondary" type="button">BACK</button>
+              <button id="btnLevelsPlay" class="cryo-btn primary" type="button">LAUNCH SECTOR</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Instructions -->
+        <section id="screenInstructions" class="screen" aria-label="Instructions" hidden>
+          <div class="panel-frost">
+            <div class="panel-header">
+              <h2>VAULT PROTOCOL &amp; CONTROLS</h2>
+              <span class="panel-status">MANUAL v17.18</span>
+            </div>
+
+            <div class="instructions-body">
+              <div class="instruction-row">
+                <span class="key-cap">ENTER / CLICK</span>
+                <span>Initialize selected cryogenic sector</span>
+              </div>
+              <div class="instruction-row">
+                <span class="key-cap">P / ESC</span>
+                <span>Pause or resume active chamber</span>
+              </div>
+              <div class="instruction-row">
+                <span class="key-cap">OBJECTIVE</span>
+                <span>Stabilize the Cryo Monochord harmonics inside the storage vault.</span>
+              </div>
+            </div>
+
+            <div class="panel-footer">
+              <button id="btnInstructionsBack" class="cryo-btn secondary" type="button">BACK</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Pause Overlay -->
+        <section id="screenPaused" class="screen" aria-label="Paused" hidden>
+          <div class="panel-frost compact">
+            <div class="panel-header">
+              <h2>STASIS PAUSED</h2>
+              <span class="panel-status" id="pauseSectorLabel">SECTOR 01</span>
+            </div>
+            <div class="menu-actions">
+              <button id="btnResume" class="cryo-btn primary" type="button">RESUME</button>
+              <button id="btnPauseSound" class="cryo-btn" type="button">SOUND: ON</button>
+              <button id="btnExitToMenu" class="cryo-btn danger" type="button">EXIT TO MENU</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
   <script src="game.js" defer></script>
 </body>
