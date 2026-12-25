@@ -109,6 +109,7 @@ class Monochord {
     this.y2 = y2;
     this.targetRatio = targetRatio;
     this.bridgeRatio = initialBridge;
+    this.targetBridgeRatio = initialBridge;
     this.baseFreq = baseFreq;
     this.tolerance = 0.025;
     this.pluckEnergy = 0;
@@ -127,6 +128,14 @@ class Monochord {
     return Math.abs(this.bridgeRatio - this.targetPosition) <= this.tolerance;
   }
 
+  getStringSections() {
+    const total = this.length;
+    return {
+      leftLength: total * this.bridgeRatio,
+      rightLength: total * (1 - this.bridgeRatio),
+    };
+  }
+
   getBridgePoint() {
     return {
       x: this.x1 + (this.x2 - this.x1) * this.bridgeRatio,
@@ -134,8 +143,12 @@ class Monochord {
     };
   }
 
+  setBridgeRatio(ratio) {
+    this.targetBridgeRatio = Math.max(0.08, Math.min(0.92, ratio));
+  }
+
   moveBridge(delta) {
-    this.bridgeRatio = Math.max(0.08, Math.min(0.92, this.bridgeRatio + delta));
+    this.setBridgeRatio(this.targetBridgeRatio + delta);
   }
 
   pluck() {
@@ -143,6 +156,7 @@ class Monochord {
   }
 
   update(dt) {
+    this.bridgeRatio += (this.targetBridgeRatio - this.bridgeRatio) * Math.min(1, 18 * dt);
     if (this.pluckEnergy > 0) {
       this.pluckEnergy = Math.max(0, this.pluckEnergy - dt * 1.4);
     }
@@ -164,8 +178,19 @@ class Monochord {
 
     // Movable bridge
     ctx.save();
-    ctx.fillStyle = aligned ? "#065f46" : "#0c2d48";
-    ctx.strokeStyle = aligned ? "#6ee7b7" : "#7dd3fc";
+    if (isFocused) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.shadowColor = "#38bdf8";
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y, 17, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+
+    ctx.fillStyle = aligned ? "#065f46" : isFocused ? "#0e4a70" : "#0c2d48";
+    ctx.strokeStyle = aligned ? "#6ee7b7" : isFocused ? "#e0f2fe" : "#7dd3fc";
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.roundRect(bp.x - 7, bp.y - 12, 14, 24, 3);
@@ -719,8 +744,8 @@ class Renderer {
     this.environment.update(dt);
   }
 
-  render(stateManager, fps, selectedLevel, player) {
-    const activeMonochord = player ? player.nearbyMonochord : null;
+  render(stateManager, fps, selectedLevel, player, selectedMonochord) {
+    const activeMonochord = selectedMonochord || (player ? player.nearbyMonochord : null);
     this.environment.render(this.ctx, activeMonochord);
     if (stateManager.current === GameState.PLAYING || stateManager.current === GameState.PAUSED) {
       player.render(this.ctx);
@@ -733,6 +758,7 @@ class Renderer {
     const monochords = this.environment.monochords;
     const tunedCount = monochords.filter((m) => m.isAligned).length;
     const displayMono = activeMonochord || monochords[0];
+    const sections = displayMono.getStringSections();
 
     ctx.save();
     ctx.fillStyle = "rgba(186, 230, 253, 0.72)";
@@ -741,12 +767,12 @@ class Renderer {
     ctx.textBaseline = "top";
     ctx.fillText(`STATE: ${stateName} | SECTOR: 0${selectedLevel} | FPS: ${Math.round(fps)}`, 64, 18);
 
-    // Clear Target Ratio HUD
+    // Clear Target Ratio & String Section HUD
     ctx.textAlign = "right";
     ctx.fillStyle = displayMono.isAligned ? "#6ee7b7" : "#e0f2fe";
     ctx.font = "700 15px 'Consolas', monospace";
     ctx.fillText(
-      `TARGET RATIO (${displayMono.id}): ${displayMono.targetRatio[0]} : ${displayMono.targetRatio[1]}  |  TUNED: ${tunedCount}/${monochords.length}`,
+      `TARGET (${displayMono.id}): ${displayMono.targetRatio[0]}:${displayMono.targetRatio[1]}  |  SECTIONS: ${Math.round(sections.leftLength)}/${Math.round(sections.rightLength)}px  |  TUNED: ${tunedCount}/${monochords.length}`,
       LOGICAL_WIDTH - 64,
       16
     );
@@ -764,6 +790,8 @@ class Game {
     this.player = new Player(150, LOGICAL_HEIGHT - 52 - 44);
     this.keys = new Set();
     this.selectedLevel = 1;
+    this.selectedMonochord = this.renderer.environment.monochords[0];
+    this.draggingMonochord = null;
 
     this.lastTimestamp = 0;
     this.fps = 60;
@@ -778,6 +806,9 @@ class Game {
     this.loop = this.loop.bind(this);
     this.handleKeyDown = this.handleKeyDown.bind(this);
     this.handleKeyUp = this.handleKeyUp.bind(this);
+    this.handlePointerDown = this.handlePointerDown.bind(this);
+    this.handlePointerMove = this.handlePointerMove.bind(this);
+    this.handlePointerUp = this.handlePointerUp.bind(this);
   }
 
   init() {
@@ -785,6 +816,9 @@ class Game {
     this.bindMenuEvents();
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("keyup", this.handleKeyUp);
+    this.canvas.addEventListener("pointerdown", this.handlePointerDown);
+    window.addEventListener("pointermove", this.handlePointerMove);
+    window.addEventListener("pointerup", this.handlePointerUp);
 
     this.transitionTo(GameState.TITLE);
     this.lastTimestamp = performance.now();
@@ -903,11 +937,22 @@ class Game {
     this.keys.add(event.code);
     const { current } = this.stateManager;
 
-    if (current === GameState.PLAYING && event.code === "KeyF" && this.player.nearbyMonochord) {
-      const m = this.player.nearbyMonochord;
-      m.pluck();
-      this.sound.playChime(m.baseFreq / m.bridgeRatio, 0.16);
-      this.sound.playChime(m.baseFreq / (1 - m.bridgeRatio), 0.16);
+    if (current === GameState.PLAYING && event.code === "Tab") {
+      event.preventDefault();
+      const list = this.renderer.environment.monochords;
+      const idx = list.indexOf(this.selectedMonochord);
+      this.selectedMonochord = list[(idx + 1) % list.length];
+      this.sound.playChime(523.25, 0.06);
+      return;
+    }
+
+    if (current === GameState.PLAYING && event.code === "KeyF") {
+      const m = this.player.nearbyMonochord || this.selectedMonochord;
+      if (m) {
+        m.pluck();
+        this.sound.playChime(m.baseFreq / m.bridgeRatio, 0.16);
+        this.sound.playChime(m.baseFreq / (1 - m.bridgeRatio), 0.16);
+      }
       return;
     }
 
@@ -933,6 +978,43 @@ class Game {
     this.keys.delete(event.code);
   }
 
+  getLogicalPointer(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * LOGICAL_WIDTH,
+      y: ((event.clientY - rect.top) / rect.height) * LOGICAL_HEIGHT,
+    };
+  }
+
+  handlePointerDown(event) {
+    if (this.stateManager.current !== GameState.PLAYING) return;
+    const pt = this.getLogicalPointer(event);
+    for (const m of this.renderer.environment.monochords) {
+      const bp = m.getBridgePoint();
+      if (Math.hypot(pt.x - bp.x, pt.y - bp.y) <= 28) {
+        this.selectedMonochord = m;
+        this.draggingMonochord = m;
+        this.sound.playChime(587.33, 0.06);
+        break;
+      }
+    }
+  }
+
+  handlePointerMove(event) {
+    if (!this.draggingMonochord || this.stateManager.current !== GameState.PLAYING) return;
+    const m = this.draggingMonochord;
+    const pt = this.getLogicalPointer(event);
+    const dx = m.x2 - m.x1;
+    const dy = m.y2 - m.y1;
+    const lenSq = dx * dx + dy * dy || 1;
+    const t = ((pt.x - m.x1) * dx + (pt.y - m.y1) * dy) / lenSq;
+    m.setBridgeRatio(t);
+  }
+
+  handlePointerUp() {
+    this.draggingMonochord = null;
+  }
+
   loop(timestamp) {
     const rawDt = (timestamp - this.lastTimestamp) / 1000;
     this.lastTimestamp = timestamp;
@@ -946,8 +1028,20 @@ class Game {
     this.renderer.update(dt);
     if (this.stateManager.current === GameState.PLAYING) {
       this.player.update(dt, this.keys, this.renderer.environment);
+      if (this.player.nearbyMonochord) {
+        this.selectedMonochord = this.player.nearbyMonochord;
+      } else if (this.selectedMonochord) {
+        if (this.keys.has("KeyQ")) this.selectedMonochord.moveBridge(-0.35 * dt);
+        if (this.keys.has("KeyE")) this.selectedMonochord.moveBridge(0.35 * dt);
+      }
     }
-    this.renderer.render(this.stateManager, this.fps, this.selectedLevel, this.player);
+    this.renderer.render(
+      this.stateManager,
+      this.fps,
+      this.selectedLevel,
+      this.player,
+      this.selectedMonochord
+    );
 
     requestAnimationFrame(this.loop);
   }
